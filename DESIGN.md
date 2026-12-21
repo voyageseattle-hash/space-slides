@@ -183,3 +183,6 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 - **Camera:** the chase camera blends into a two-shot from behind and above the line between you, aimed at where the hands meet. Spray is held off the lens during the shot.
 - **Slow-mo:** when the prompt appears the world drops to 0.3× (music too) for about a second, single screen only, not in VR. After the slap it eases back.
 - The burst at the contact point is smaller and no longer floods the bloom.
+
+## Studio loading logo (Forbidden Fruit Productions)
+`src/boot.html` is spliced in right after `<body>` by `build.mjs`, so the logo paints before the 3 MB bundle arrives. All SVG + CSS, no images: segmented ring, scaled purple apple with a flickering lightning crack and gold stitches, a snake that draws itself around the apple and flicks its tongue, gold Cinzel wordmark with a shine sweep, "PRODUCTIONS" with flourishes, and the tagline. The ring is the progress bar: `window.__boot.set(p)` from main.js (level built 0.7, rider model 0.92) and `__boot.ready()` after the first frame. Plays at least 3.4 s, tap or key skips once ready, 20 s failsafe. Portrait stacks the emblem above the wordmark.

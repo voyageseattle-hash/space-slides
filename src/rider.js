@@ -262,9 +262,9 @@ function loadModelBytes() {
   if (b64) return Promise.resolve(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)).buffer);
   return fetch(MODEL_URL).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)));
 }
-if (typeof fetch === 'function') {
+// resolves once the Duet model is in (or has failed and the fallback stays)
+export const riderReady = typeof fetch !== 'function' ? Promise.resolve() :
   loadModelBytes()
     .then((buf) => new Promise((res, rej) => new GLTFLoader().parse(buf, '', res, rej)))
     .then((gltf) => { template = buildTemplate(gltf); for (const g of live) upgrade(g); })
     .catch((e) => console.warn('rider model not loaded, using fallback', e));
-}

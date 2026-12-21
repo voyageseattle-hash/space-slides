@@ -7,7 +7,7 @@ import { ENV, RIDER } from './tubes.js';
 import { initSky } from './sky.js';
 import { FreefallFX } from './freefall.js';
 import { Post, Particles, Fireworks, ringBurst, makeDust } from './fx.js';
-import { makeRider } from './rider.js';
+import { makeRider, riderReady } from './rider.js';
 import { Audio } from './audio.js';
 import { Music, BEAT, MU, CREDITS } from './music.js';
 import { Input } from './input.js';
@@ -1464,11 +1464,16 @@ function splitFrame(dt, rdt, draw) {
 }
 
 // ---------------------------------------------------------------- loop
+window.__boot?.set(0.45);
 enterLevel(1);
 startEdge(S.level.edges[0]);
+window.__boot?.set(0.7);
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20), true));
+// the studio logo hands off once the rider model is in (or ~4 s passed) and a frame has drawn
+Promise.race([riderReady.then(() => window.__boot?.set(0.92)), new Promise((r) => setTimeout(r, 4000))])
+  .then(() => requestAnimationFrame(() => requestAnimationFrame(() => window.__boot?.ready())));
 function frame(dt, draw) {
   const rdt = dt;
   pads.poll();
