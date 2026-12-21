@@ -6,6 +6,7 @@ import { buildLevel, updateNPCs, resetEdgeBubbles, hideBubble, labelSprite, KIND
 import { ENV, RIDER } from './tubes.js';
 import { initSky } from './sky.js';
 import { FreefallFX } from './freefall.js';
+import { Flyby } from './flyby.js';
 import { Post, Particles, Fireworks, ringBurst, makeDust } from './fx.js';
 import { makeRider, riderReady, riderCheer, riderBump, riderBrace } from './rider.js';
 import { Audio } from './audio.js';
@@ -83,6 +84,7 @@ const post = new Post(renderer, scene, camera);
 const particles = new Particles(scene);
 const fireworks = new Fireworks(scene);
 const ffx = new FreefallFX(scene);
+const flyby = new Flyby(scene);
 const dust = makeDust();
 scene.add(dust);
 let flash = 0, lastBar = -1;
@@ -246,6 +248,7 @@ function enterLevel(id) {
   ENV.value = L.skyTex;
   dust.material.uniforms.uColor.value.set(L.pal.alt);
   if (S.ff?.hoops) clearHoops(S.ff);
+  flyby.hide();
   S.edge = L.entry; S.s = 0; S.th = 0; S.om = 0; S.qInit = false; S.ff = null; S.freefall = null;
   S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0; fiveRec.clear();
   L.edges.forEach((e) => resetEdgeBubbles(L, e));
@@ -386,7 +389,11 @@ function step(dt, inp) {
   // big launch telegraph: a musical swell that peaks at liftoff
   if (!S.auto && e.air && LAUNCH.has(e.data.name) && S.swellEdge !== e && S.s < e.air[0]) {
     const tt = (e.air[0] - S.s) / Math.max(10, S.v + S.boost);
-    if (tt < 2.2) { S.swellEdge = e; audio.swell?.(tt); courseTag('BIG LAUNCH! STEER THROUGH THE HOOPS', '#7ff6ff', true); }
+    if (tt < 2.2) {
+      S.swellEdge = e; audio.swell?.(tt); courseTag('BIG LAUNCH! STEER THROUGH THE HOOPS', '#7ff6ff', true);
+      sampleFrame(path, e.air[0], ffA); sampleFrame(path, e.air[1], ffB);
+      flyby.cue(L.pal, ffA.pos, ffB.pos, ffA.up, tt);
+    }
   }
   if (S.air && !S.ff && LAUNCH.has(e.data.name) && S.s - e.air[0] < 20) startFreefall(e);
   if (S.ff) { stepFreefall(dt, inp); return; }
@@ -1041,7 +1048,7 @@ function startFreefall(e) {
   S.freefall = { phase: 'burst', t: 0, u: 0, D };
   if (!S.auto) S.ff.hoops = stuntHoops(S.ff);
   S.spin = 0; ffOwner = cur;
-  { const f = S.ff; ffx.start(f, (u, out, tan) => ffPoint(f, u, out, tan), S.level.pal, S.v + S.boost); }
+  { const f = S.ff; ffx.start(f, (u, out, tan) => ffPoint(f, u, out, tan), S.level.pal, S.v + S.boost); if (!S.auto) flyby.start(f, (u, out) => ffPoint(f, u, out)); }
   if (!S.auto) {
     music.freefall(true); audio.launch(D); riderCheer(player, 1.0);
     hud.pop('LAUNCH!', '#7ff6ff');
@@ -1877,7 +1884,10 @@ function updateFX(dt) {
   fireworks.update(dt, px);
   {
     const fo = ffOwner < players.length ? ffOwner : 0;
-    withPlayer(fo, () => ffx.update(S.mode === 'paused' ? 0 : dt, S.ff ? Math.min(1, S.ff.t / S.ff.D) : 1, player.position, particles, S.edge.funnel));
+    withPlayer(fo, () => {
+      ffx.update(S.mode === 'paused' ? 0 : dt, S.ff ? Math.min(1, S.ff.t / S.ff.D) : 1, player.position, particles, S.edge.funnel);
+      flyby.update(S.mode === 'paused' ? 0 : dt, S.t, S.ff ? Math.min(1, S.ff.t / S.ff.D) : null);
+    });
   }
   // fireworks on the downbeat when the track is going off
   if (BEAT.bar !== lastBar) {

@@ -368,7 +368,7 @@ function makeCritters(level, group, th) {
 // inside it are sampled by view direction, so the body reads as a window
 // into another part of space. A soft key light from the level's sun and a
 // thin rim carry the sculpted form; glow lines pulse head to tail on the beat.
-function skinMaterial(a, b, o = {}) {
+export function skinMaterial(a, b, o = {}) {
   const defines = {}; if (o.face) defines.FACE = 1; if (o.fade) defines.FADE = 1;
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide, defines,
@@ -481,7 +481,7 @@ function dragonGeometry(L, Rd) {
   }
   return G.build();
 }
-function mantaGeometry(Wd, L) {
+export function mantaGeometry(Wd, L) {
   const G = new Geo(), c = [0, 0, 0], V = (x, y, z) => new THREE.Vector3(x, y, z), hw = Wd / 2, ss = THREE.MathUtils.smoothstep;
   G.loft(L, 56, 28, (f) => {
     const wing = f < 0.5 ? Math.pow(Math.sin(Math.PI * Math.min(1, (f / 0.5) * 0.9 + 0.05)), 0.7) * (0.55 + 0.45 * Math.sin(Math.PI * f / 0.5)) : 0;
