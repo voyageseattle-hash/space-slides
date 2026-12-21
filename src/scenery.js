@@ -259,7 +259,7 @@ function makeHyperRings(level, add) {
         void main(){ float run = pow(0.5 + 0.5*cos((vI/4. - uBeatT/2.) * 6.2831853), 5.);
           vec3 col = mix(uA, uB, step(0.5, fract(vI*0.5)));
           float d = distance(cameraPosition, vW);
-          gl_FragColor = vec4(col * (0.22 + 1.5*run*(0.5 + uEnergy) + 0.5*uBeat + uHype) * smoothstep(900., 300., d), 1.); }`,
+          gl_FragColor = vec4(col * (0.22 + 1.5*run*(0.5 + uEnergy) + 0.5*uBeat + 0.35*uHype) * smoothstep(900., 300., d), 1.); }`,
     });
     const im = new THREE.InstancedMesh(geo, m, list.length);
     const mat = new THREE.Matrix4(), idx = new Float32Array(list.length), one = new THREE.Vector3(1, 1, 1);

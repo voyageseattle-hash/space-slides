@@ -369,6 +369,7 @@ function addCollectibles(level, group) {
   // spinners: rotating walls with one gap; line up with the gap or splash out
   const spinMat = new THREE.MeshBasicMaterial({ color: 0xff2d55, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
   const spinEdge = new THREE.MeshBasicMaterial({ color: 0xffd05e });
+  const spinBack = new THREE.MeshBasicMaterial({ color: 0x14020a, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
   const gapMat = new THREE.MeshBasicMaterial({ color: 0x5dff9b, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
   const GAP = 0.85;
   const ringG = new THREE.RingGeometry(0.6, R - 0.05, 48, 1, GAP, Math.PI * 2 - 2 * GAP);
@@ -390,6 +391,7 @@ function addCollectibles(level, group) {
         g.position.copy(fr.pos);
         g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tan.clone().negate()));
         const rot = new THREE.Group();
+        const back = new THREE.Mesh(ringG, spinBack); back.position.z = -0.25; back.renderOrder = -1; rot.add(back);   // silhouette behind the wall
         rot.add(new THREE.Mesh(ringG, spinMat));
         const rim = new THREE.Mesh(rimG, spinEdge); rim.rotation.z = GAP; rot.add(rim);
         const gl = new THREE.Mesh(gapG, gapMat); gl.rotation.z = -GAP; rot.add(gl);

@@ -115,7 +115,7 @@ export function waterMaterial(tint) {
         float edgeFoam = smoothstep(0.28, 0.0, min(u, 1.-u)) * (0.5+0.5*noise(vec2(u*20., s/3.)));
         vec3 deep = uTint*0.42, light = mix(uTint, vec3(0.75,1.,1.), 0.35);
         vec3 col = mix(deep, light, smoothstep(0.25,0.85,n));
-        col += caust*(0.28+uBeat*0.25) + streak*(0.3+uBeat*0.3) + edgeFoam*0.7 + uHype*vec3(0.15,0.05,0.25);
+        col += caust*(0.28+uBeat*0.25) + streak*(0.3+uBeat*0.3) + edgeFoam*0.7 + uHype*vec3(0.06,0.02,0.10);
         vec3 V = normalize(cameraPosition - vW);
         float fr = pow(1.-abs(dot(normalize(vN),V)), 3.);
         col += fr*0.3;
@@ -282,7 +282,7 @@ export function tubeBodyMaterial(color, alt, style, levelId) {
         float ringD = abs(fract(s/12.)-0.5);
         float ring = smoothstep(0.47, 0.49, ringD);
         float lit = step(mod(idx + floor(uBeatT*2.), 4.), 0.5);
-        col += ring * neon * (0.35 + lit*(1.2 + uEnergy) + uHype);
+        col += ring * neon * (0.35 + lit*(1.2 + uEnergy) + 0.35*uHype);
         // dotted lanterns (Deep End) and sparkle
         if (uLevel > 3.5 && uLevel < 4.5) {
           float dots = smoothstep(0.35, 0.0, length(vec2(fract(s/4.)-.5, (min(u,1.-u)-0.12)*20.)));
@@ -319,7 +319,7 @@ export function canopyMaterial(color, levelId) {
         float lit = step(mod(idx + floor(uBeatT*2.), 8.), 0.5);
         float spine = smoothstep(0.02, 0.0, abs(vUv.x-.5)-0.005);
         vec3 tint = mix(uColor, vec3(1.), 0.4);
-        vec3 col = tint*(0.4 + f) + rib*tint*(0.4 + lit*1.4 + uBeat*0.6 + uHype) + spine*tint*0.5;
+        vec3 col = tint*(0.4 + f) + rib*tint*(0.4 + lit*1.4 + uBeat*0.6 + 0.35*uHype) + spine*tint*0.5;
         float a = 0.025 + f*0.14 + rib*(0.18 + lit*0.4) + spine*0.25;
         a *= (1. - uDim*0.6);
         col += uHi*0.5*vec3(1.,.95,.7); a += uHi*0.12;

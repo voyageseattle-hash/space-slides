@@ -402,7 +402,7 @@ function step(dt, inp) {
   S.boost *= Math.exp(-dt * 0.6);
   if (S.hypeOn > 0) { S.hypeOn -= dt; S.boost = Math.max(S.boost, 16); }
   if (!S.auto && fiveStep(inp, dt)) inp = { ...inp, hype: 0 }; // the hype button high-fives at a crossing
-  if (inp.hype && S.hype >= 1 && S.hypeOn <= 0) { S.hypeOn = 5; S.hype = 0; S._hypeReady = false; hud.pop('HYPE!', '#ff9bd4'); audio.warp(); burst(PARTY, 160, 16); flash = 0.35; }
+  if (inp.hype && S.hype >= 1 && S.hypeOn <= 0) { S.hypeOn = 5; S.hype = 0; S._hypeReady = false; hud.pop('HYPE!', '#ff9bd4'); audio.warp(); burst(PARTY, 90, 16); flash = 0.15; }
   const vel = S.v + S.boost + S.draft;
   const sPrev = S.s;
   S.s += vel * dt;
@@ -1043,7 +1043,7 @@ function startFreefall(e) {
   if (!S.auto) {
     music.freefall(true); audio.launch(D);
     hud.pop('LAUNCH!', '#7ff6ff');
-    burst(['#bff6ff', '#ffffff', '#7ff6ff'], 220, 22); flash = 0.45; S.shake = 0.6;
+    burst(['#bff6ff', '#ffffff', '#7ff6ff'], 220, 22); flash = 0.3; S.shake = 0.6;
   }
 }
 const _h = new THREE.Vector3(), _ht = new THREE.Vector3();
@@ -1132,7 +1132,7 @@ function endFreefall() {
   addScore(500, 'course'); bumpCombo(2, 0.35);
   courseTag('CAUGHT IT!', '#ffd05e', true);
   landTrick();
-  burst(PARTY, 260, 20); flash = 0.35; S.shake = 0.8; celebrate(4);
+  burst(PARTY, 260, 20); flash = 0.25; S.shake = 0.8; celebrate(4);
 }
 
 function poseRider(dt) {
@@ -1195,7 +1195,7 @@ function poseRider(dt) {
   const vr = renderer.xr.isPresenting;
   const wantVig = vr ? save.settings.vrVignette !== false : save.settings.comfort;
   let vs = wantVig ? Math.min(1, Math.max(0, (turnRate - 0.5) / 2.0)) : 0;
-  vs = Math.max(vs, S.hypeOn > 0 ? 0.35 : 0, (1 - (S.ts ?? 1)) * (vr ? 0.6 : 1.1));
+  vs = Math.max(vs, S.hypeOn > 0 ? 0.2 : 0, (1 - (S.ts ?? 1)) * (vr ? 0.6 : 1.1));
   if (split > 1) vs = 0; // the vignette lives on player 1's camera only
   if (cur === 0) {
     vignette.material.uniforms.uC.value.set(S.hypeOn > 0 ? 0x5a1060 : (S.ts ?? 1) < 0.95 ? 0x06284a : 0x000000);
@@ -1278,7 +1278,7 @@ function updateStreaks(dt) {
   const a = streakGeo.attributes.position.array;
   const e = S.edge, len = vel * 0.05 + 0.5;
   const showIt = !S.warp && vel > 30;
-  streaks.material.opacity = showIt ? Math.min(0.6, (vel - 30) / 40) + (S.hypeOn > 0 ? 0.3 : 0) : 0;
+  streaks.material.opacity = showIt ? Math.min(0.6, (vel - 30) / 40) + (S.hypeOn > 0 ? 0.1 : 0) : 0;
   streaks.material.color.set(S.hypeOn > 0 ? 0xff9bd4 : 0xbff6ff);
   for (let i = 0; i < STREAKS; i++) {
     const p = streakSeed[i];
@@ -1779,7 +1779,7 @@ function frame(dt, draw) {
   input.endFrame();
   if (draw) {
     const vel = S.v + S.boost + S.draft;
-    post.render(Math.min(1, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.5 : 0)), flash);
+    post.render(Math.min(0.85, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.15 : 0)), flash);
     holo.render(renderer);
     if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
   }
@@ -1896,7 +1896,7 @@ function spray(dt) {
       particles.emit(_pp, _pv, MIST, 1.3 + Math.random() * 1.2, 0.7 + Math.random() * 0.6);
     }
     // rooster tail and side spray, heavier when carving or boosting
-    const carve = Math.min(1, Math.abs(S.om) * 0.8), n = Math.round((2 + carve * 6 + (S.boost > 4 ? 4 : 0) + (S.hypeOn > 0 ? 5 : 0)) * Math.min(1, vel / 30));
+    const carve = Math.min(1, Math.abs(S.om) * 0.8), n = Math.round((2 + carve * 6 + (S.boost > 4 ? 4 : 0) + (S.hypeOn > 0 ? 2 : 0)) * Math.min(1, vel / 30));
     _pg.copy(UPV).multiplyScalar(-14);
     for (let i = 0; i < n; i++) {
       const side = Math.random() < 0.5 ? -1 : 1;

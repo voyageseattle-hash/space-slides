@@ -225,7 +225,8 @@ export function tubeMaterials(o) {
         float idx = floor(s/6.);
         float run = pow(0.5 + 0.5*cos((idx/16. - uBeatT/4.) * TAU), 6.);
         vec3 ledC = mix(neon, uC3, step(0.5, fract(idx*0.5)));
-        float ledB = 0.35 + 2.2*run*(0.5 + uEnergy) + 1.1*uBeat + 1.5*uHype;
+        float ledB = 0.35 + 2.2*run*(0.5 + uEnergy) + 1.1*uBeat + 0.35*uHype;
+        ledC = mix(ledC, vec3(1.0, 0.36, 0.78), 0.45*uHype);   // hype tints the ribs instead of whiting them out
         if (W > 0.5) col = vec3(0.03,0.035,0.07) + env*fres*0.3 + neon*(0.1 + 0.35*uBeat + 0.7*run);   // struts over glass
         col = mix(col, ledC * ledB, rib);
         col += ledC * exp(-ribD*1.5) * ledB * 0.1 * (1. - rib);
@@ -243,7 +244,7 @@ export function tubeMaterials(o) {
         vec4 ln = lanes(th, s); col = mix(col, ln.rgb, ln.a);
         // light carried by the rider, and depth glow so the tunnel ahead blooms
         float dr = distance(vW, uRider);
-        col += neon * exp(-dr*0.09) * (0.12 + 0.5*uHype);
+        col += neon * exp(-dr*0.09) * (0.12 + 0.12*uHype);
         float d = distance(cameraPosition, vW);
         float fog = 1. - exp(-d*0.0045);
         col = mix(col, mix(uColor, uC3, 0.5) * (0.3 + 0.45*uBeat), fog*0.4);
@@ -357,7 +358,7 @@ export function tubeMaterials(o) {
         float idx = floor(s0/6.);
         float run = pow(0.5 + 0.5*cos((idx/16. - uBeatT/4.) * TAU), 6.);
         vec3 ledC = mix(mix(uAlt, vec3(1.), 0.12), uC3, step(0.5, fract(idx*0.5)));
-        col += ledC * exp(-ribD*1.1) * (0.12 + 1.3*run*(0.5 + uEnergy) + 0.5*uBeat + uHype) * (0.35 + fres);
+        col += ledC * exp(-ribD*1.1) * (0.12 + 1.3*run*(0.5 + uEnergy) + 0.5*uBeat + 0.25*uHype) * (0.35 + fres);
         vec3 L = normalize(vec3(0.45, 0.8, 0.4));
         float glint = pow(max(dot(Rf, L), 0.), 180.);
         float sparkle = step(0.86, n3(vec3(p.x*9., p.y*3.2, t*3.))) * pow(max(dot(Rf, L), 0.), 12.);
@@ -379,7 +380,7 @@ export function tubeMaterials(o) {
         foam = clamp(foam, 0., 1.);
         vec3 foamC = vec3(0.92, 0.98, 1.) * (0.7 + 0.3*max(dot(n, L), 0.)) + uAlt*0.08;
         col = mix(col, foamC, foam*0.88);
-        col += uHype * vec3(0.25, 0.08, 0.35) * (0.4 + fn);
+        col += uHype * vec3(0.10, 0.03, 0.14) * (0.4 + fn);
 
         float dr = distance(vW, uRider);
         col += uTint * exp(-dr*0.4) * 0.12;

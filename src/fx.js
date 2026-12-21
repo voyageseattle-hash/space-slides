@@ -49,7 +49,8 @@ export class Post {
         col = mix(vec3(lum), col, 1.18);
         col = clamp(shoulder(max(col, 0.)), 0., 1.);
         col = col*col*(3. - 2.*col)*0.35 + col*0.65;
-        col += uFlash;
+        // flashes light the rim more than the middle, so the route ahead stays readable
+        col += uFlash * (0.3 + 0.7*smoothstep(0.015, 0.16, r2));
         gl_FragColor = vec4(col, 1.);
       }`, { tDiffuse: { value: null }, tB1: { value: null }, tB2: { value: null }, uBoost: { value: 0 }, uBeat: { value: 0 }, uFlash: { value: 0 }, uBloom: { value: 0.75 } });
     this.quad = new FullScreenQuad(this.bright);

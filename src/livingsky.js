@@ -140,7 +140,7 @@ function makeComets(level, group, th) {
   return (t) => {
     // a storm front rolls through about every 50 seconds; hype calls one in at once
     const cyc = THREE.MathUtils.smoothstep(Math.sin(t * 0.125 + level.data.id), 0.5, 0.92);
-    const want = Math.max(0.16 + 0.84 * cyc, MU.uHype.value);
+    const want = Math.max(0.16 + 0.84 * cyc, 0.55 * MU.uHype.value);
     m.uniforms.uStorm.value += (want - m.uniforms.uStorm.value) * 0.03;
   };
 }
