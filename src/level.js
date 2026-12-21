@@ -460,8 +460,15 @@ export function updateNPCs(level, dt, t) {
       n.s = 0;
     }
     sampleFrame(n.edge.path, n.s, _f);
-    const th = n.th + Math.sin(t * 0.7 + n.ph) * 0.5 - _f.latK * 40;
-    surfaceOffset(_f, Math.max(-1.4, Math.min(1.4, th)), R - 0.1, _o);
+    let th = Math.max(-1.4, Math.min(1.4, n.th + Math.sin(t * 0.7 + n.ph) * 0.5 - _f.latK * 40));
+    // high-five: main.js asks the rider to climb toward the other tube
+    if (n.faceK > 0.01) {
+      n.faceA = (n.faceA ?? th) + Math.atan2(Math.sin(n.faceTh - (n.faceA ?? th)), Math.cos(n.faceTh - (n.faceA ?? th))) * Math.min(1, dt * 5);
+      const k = Math.min(1, n.faceK * 1.5);
+      th = th + Math.atan2(Math.sin(n.faceA - th), Math.cos(n.faceA - th)) * k;
+      n.faceK = Math.max(0, n.faceK - dt * 1.2);
+    } else n.faceA = null;
+    surfaceOffset(_f, th, R - 0.1, _o);
     _u.copy(_o).normalize().negate();
     _r.crossVectors(_f.tan, _u).normalize();
     _b.copy(_f.tan).negate();

@@ -203,7 +203,7 @@ const S = {
 // globals, run the same code, and swap back. Everything level-wide stays in S.
 const PKEYS = ['edge', 's', 'v', 'boost', 'th', 'om', 'edgeTime', 'score', 'combo', 'comboT', 'hype', 'hypeOn', 'choice', 'options', 'q', 'qInit',
   'air', 'steer', 'usedPads', 'shake', 'spin', 'wasAir', 'place', 'draft', 'heat', 'prevEdge', 'autoPick', 'ff', 'freefall', 'ammo', 'ko', 'koT',
-  'koImmune', 'backT', 'backing', 'fiveHeld', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh'];
+  'koImmune', 'backT', 'backing', 'fiveHeld', 'faceTh', 'faceK', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh'];
 const players = [{ st: {}, mesh: player, rig, camera, hud, pad: null, kind: 'all' }];
 let cur = 0, split = 1;
 function swapTo(i) {
@@ -366,6 +366,7 @@ function step(dt, inp) {
   sampleFrame(path, Math.min(S.s, path.len), fr);
   if (!S.air) {
     lateral(S, vel, inp.steer, dt);
+    facePull(S, dt);
     // over the top of the tube = barrel roll
     if (Math.abs(S.th) > Math.PI) {
       S.th = wrap(S.th);
@@ -521,6 +522,21 @@ const _npcP = new THREE.Vector3();
 // VR). If nobody is due to pass, a park rider is sent round to meet you.
 const FIVE_WIN = 16;
 const fiveRec = new Map(), fiveFX = [], fiveLook = { mesh: null, k: 0, who: 0 };
+let fiveSlow = 0; // real seconds of slow-mo left for the slap
+// slide a rider round their tube toward the other tube (the hand side)
+function facePull(o, dt) {
+  if (!(o.faceK > 0.01)) return;
+  o.th += wrap(o.faceTh - o.th) * Math.min(1, dt * 6 * o.faceK);
+  o.om *= 1 - Math.min(1, dt * 5 * o.faceK);
+  o.faceK = Math.max(0, o.faceK - dt * 1.2);
+}
+const _fa = newFrame(), _fb = newFrame(), _fv = new THREE.Vector3();
+// lateral angle on edge e at s that points at world point p
+function faceAngle(e, s, p, f) {
+  sampleFrame(e.path, Math.min(Math.max(0, s), e.path.len), f);
+  _fv.copy(p).sub(f.pos);
+  return Math.atan2(_fv.dot(f.right), -_fv.dot(f.up));
+}
 function fivePartners(other) {
   const list = [];
   players.forEach((p, i) => { const h = i === cur ? null : p.st; if (h && !h.done && h.edge === other.edge) list.push({ o: h, v: h.v + (h.boost || 0), mesh: p.mesh, kind: 'human', i }); });
@@ -566,7 +582,15 @@ function fiveStep(inp, dt) {
     if (!best) continue;
     const gap = Math.abs(other.s - best.o.s);
     // turn the chase camera a little toward them as you close in
-    if (ds < 70 && ds > -FIVE_WIN) { fiveLook.mesh = best.mesh; fiveLook.k = Math.min(1, (70 - Math.max(0, ds)) / 50); fiveLook.who = cur; }
+    if (ds < 70 && ds > -FIVE_WIN) {
+      const k = Math.min(1, (70 - Math.max(0, ds)) / 50);
+      fiveLook.mesh = best.mesh; fiveLook.k = Math.max(fiveLook.k, Math.min(1, (40 - Math.abs(ds)) / 25)); fiveLook.who = cur;
+      // both riders climb the wall toward each other so the hands can meet
+      sampleFrame(other.edge.path, other.s, _fb);
+      S.faceTh = faceAngle(e, S.s, _fb.pos, _fa); S.faceK = k;
+      sampleFrame(e.path, me.s, _fb);
+      best.o.faceTh = faceAngle(other.edge, best.o.s, _fb.pos, _fa); best.o.faceK = k;
+    }
     if (Math.abs(ds) < FIVE_WIN && gap < 24) {
       if (!S.usedPads.has(key + 'p')) {
         S.usedPads.add(key + 'p');
@@ -574,8 +598,9 @@ function fiveStep(inp, dt) {
         const side = _pv.copy(best.mesh.position).sub(player.position).dot(RGT) < 0 ? '◀ ' : '';
         const side2 = side ? '' : ' ▶';
         hud.pop(`${side}${z.flip ? '🙃' : '✋'} HIGH FIVE!${side2}`, '#ffd05e'); audio.choose?.();
+        if (split === 1 && !renderer.xr.isPresenting) { fiveSlow = 1.1; audio.slowIn?.(); }
       }
-      if (pressed) { S.usedPads.add(key); highFive(z, best, Math.abs(ds) < 5 && gap < 9); used = true; }
+      if (pressed) { S.usedPads.add(key); highFive(z, best, Math.abs(ds) < 5 && gap < 9); used = true; fiveSlow = Math.min(fiveSlow, 0.45); }
     } else if (ds < -FIVE_WIN + 1 && S.usedPads.has(key + 'p')) { S.usedPads.add(key); hud.pop('MISSED IT!', '#bff6ff'); }
   }
   return used;
@@ -593,22 +618,16 @@ function highFive(z, c, perfect) {
   c.o.wobA = 0.5;
   // light burst where your hands meet, plus a floating badge
   _pp.copy(player.position).lerp(c.mesh.position, 0.5);
-  for (let k = 0; k < 160; k++) {
-    _pv.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(6 + Math.random() * 12);
-    particles.emit(_pp, _pv, PARTY_C[k % PARTY_C.length], 0.25 + Math.random() * 0.35, 0.7 + Math.random() * 0.6);
+  for (let k = 0; k < 70; k++) {
+    _pv.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * 7);
+    particles.emit(_pp, _pv, PARTY_C[k % PARTY_C.length], 0.08 + Math.random() * 0.12, 0.5 + Math.random() * 0.5);
   }
-  for (let k = 0; k < 90; k++) {
-    _pv.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar(4 + Math.random() * 8);
-    particles.emit(player.position, _pv, PARTY_C[k % PARTY_C.length], 0.2 + Math.random() * 0.3, 0.6 + Math.random() * 0.5);
-  }
-  const b = labelSprite(z.flip ? '🙃 HIGH FIVE!' : '✋ HIGH FIVE!', '#ffd05e', 0.55);
-  b.position.copy(player.position).addScaledVector(UPV, 3.2); scene.add(b); fiveFX.push({ b, t: 0 });
-  audio.star(); audio.pad?.(); celebrate(2); flash = Math.max(flash, 0.25); S.shake = Math.max(S.shake, 0.3);
+  audio.star(); audio.pad?.(); celebrate(2); flash = Math.max(flash, 0.12); S.shake = Math.max(S.shake, 0.3);
   rumble(0.8, 1, 260);
 }
 const PARTY_C = PARTY.map((c) => new THREE.Color(c));
 function updateFiveFX(dt) {
-  fiveLook.k = Math.max(0, fiveLook.k - dt * 0.8);
+  fiveLook.k = Math.max(0, fiveLook.k - dt * 1.5);
   for (let i = fiveFX.length - 1; i >= 0; i--) {
     const f = fiveFX[i]; f.t += dt;
     f.b.position.y += dt * 3; f.b.material.opacity = Math.max(0, 1 - f.t / 1.6);
@@ -742,7 +761,7 @@ function stepRivals(dt) {
     for (const g of e.gates || []) if (g.s > r.s && g.s - r.s < 80) { tgt = wrap(g.th0 + g.w * (S.t + (g.s - r.s) / r.v)); break; }
     let steer = Math.max(-1, Math.min(1, wrap(tgt - r.th) * 1.5 - r.om * 0.3));
     if (r.ko > 0) { r.ko -= dt; r.v = Math.min(r.v, pace * 0.35); steer = 0; }
-    if (!(e.air && r.s > e.air[0] && r.s < e.air[1])) lateral(r, r.v, steer, dt);
+    if (!(e.air && r.s > e.air[0] && r.s < e.air[1])) { lateral(r, r.v, steer, dt); facePull(r, dt); }
     r.th = wrap(r.th);
     if (r.s >= e.path.len) {
       const node = L.nodes[e.to];
@@ -1028,6 +1047,19 @@ function chaseCam(headUp) {
   rig.updateMatrixWorld();
   _ct.set(0, 0.43, -2.3).applyMatrix4(rig.matrixWorld);           // what the camera looks at
   _cw2.copy(camera.position).applyMatrix4(rig.matrixWorld);       // where it wants to be
+  // high-five: swing round to a two-shot from behind your shoulder, across
+  // to the other tube, aimed at where the hands meet
+  const fk = fiveLook.mesh && fiveLook.who === cur ? fiveLook.k : 0;
+  if (fk > 0.01 && fiveLook.mesh.position.distanceTo(player.position) < 30) {
+    const mid = _fv.copy(player.position).lerp(fiveLook.mesh.position, 0.5);
+    const across = _cv.copy(fiveLook.mesh.position).sub(player.position).normalize();
+    const e2 = fk * fk * (3 - 2 * fk);
+    _ct.lerp(mid, e2);
+    // camera off to the side of the line between you, so both riders read on screen
+    const side = _fb.pos.crossVectors(FWD, across); if (side.lengthSq() < 0.01) side.copy(RGT); side.normalize();
+    if (side.dot(UPV) < 0) side.negate();
+    _cw2.lerp(_pp.copy(mid).addScaledVector(FWD, -4.2).addScaledVector(side, 3.2), e2 * 0.9);
+  }
   if (!S.ff && !S.warp && !(S.edge.air && S.s > S.edge.air[0] - 12 && S.s < S.edge.air[1] + 4)) {
     let best = Infinity, bs = 0, be = S.edge;
     const pe = S.prevEdge;
@@ -1048,7 +1080,6 @@ function chaseCam(headUp) {
       S.camClamp = (S.camClamp || 0) + 1;
     }
   }
-  if (fiveLook.mesh && fiveLook.who === cur && fiveLook.k > 0.01) { _cv.copy(fiveLook.mesh.position).sub(player.position); if (_cv.length() < 40) _ct.addScaledVector(_cv, fiveLook.k * 0.25); }
   camera.position.copy(rig.worldToLocal(_cw2));
   camera.up.copy(headUp);
   camera.lookAt(_ct);
@@ -1473,7 +1504,10 @@ function frame(dt, draw) {
   const wantSlow = riding && inp.slow && (S.slowM ?? 1) > 0.03 && !S.warp;
   S.slowM = Math.max(0, Math.min(1, (S.slowM ?? 1) + (wantSlow ? -rdt / 3.5 : riding ? rdt / 25 : 0)));
   const vrNow = renderer.xr.isPresenting;
-  const tsT = wantSlow ? (vrNow ? 0.6 : 0.4) : 1;
+  fiveSlow = Math.max(0, fiveSlow - rdt);
+  const tsT = fiveSlow > 0 && riding ? 0.3 : wantSlow ? (vrNow ? 0.6 : 0.4) : 1;
+  if (fiveSlow <= 0 && S.fiveSlowWas) audio.slowOut?.();
+  S.fiveSlowWas = fiveSlow > 0;
   S.ts = (S.ts ?? 1) + (tsT - (S.ts ?? 1)) * Math.min(1, rdt * (vrNow ? 4 : 8));
   if (Math.abs(S.ts - tsT) < 0.01) S.ts = tsT;
   if (wantSlow !== !!S.slowWas) { S.slowWas = wantSlow; if (wantSlow) audio.slowIn?.(); else audio.slowOut?.(); }
@@ -1631,7 +1665,8 @@ function updateFX(dt) {
 // water thrown up by the current rider
 function spray(dt) {
   const vel = S.v + S.boost + S.draft;
-  if (S.mode !== 'paused' && !S.air && !S.warp && !S.done) {
+  const cine = fiveLook.who === cur && fiveLook.k > 0.3; // keep spray off the lens in the high-five shot
+  if (S.mode !== 'paused' && !S.air && !S.warp && !S.done && !cine) {
     // bow splash thrown forward and out, and a fine mist that hangs behind
     const bn = Math.round(Math.min(1, vel / 40) * (2 + (S.boost > 4 ? 3 : 0)));
     _pg.copy(UPV).multiplyScalar(-16);
@@ -1681,4 +1716,4 @@ function sim(sec, auto = true) {
   }
   return { log };
 }
-window.__SS = { THREE, xr, sim, frame, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
+window.__SS = { THREE, xr, sim, frame, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };

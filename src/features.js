@@ -278,20 +278,36 @@ export function addCrossings(data, max = 3) {
     // share the bend by how much room each slide has (a slide can't bend
     // more sharply than ~1:1); one slide may take all of it
     const capA = Math.max(0, Math.min(a1, a2) * 1.25 - 8), capB = Math.max(0, Math.min(b1, b2) * 1.25 - 8);
-    const need = c.d - 14;
+    const need = c.d - 10.7; // tubes (radius 5) end up ~0.7 m apart: nearly touching
     if (capA + capB < need) { (data._why ||= []).push(`room ${c.A.e.name}x${c.B.e.name} d${c.d | 0}`); continue; }
-    const Dn = norm(sub(pb, pa));
+    // end side by side (horizontal offset across the slide), so riders meet
+    // on the walls like the key art, not through the floor
+    const tA = c.A.P.tan(sa), tAh = norm([tA[0], 0, tA[2]]);
+    let hh = sub(pb, pa); hh = [hh[0], 0, hh[2]];
+    hh = add(hh, tAh, -dot(hh, tAh));
+    if (len(hh) < 1) hh = cross(tAh, UP);
+    const wA = capA / (capA + capB);
     const bell = (x, w1, w2) => { const w = x < 0 ? w1 : w2; return Math.abs(x) >= w ? 0 : Math.cos((x / w) * Math.PI / 2) ** 2; };
     // if the slides cross at an angle, pulling all the way would make them
-    // clash beside the spot: back off until they keep 12 m everywhere
+    // clash beside the spot: back off (wider gap) until they keep clear
     let na = null, nb = null;
-    for (const k of [1, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52]) {
-      const n2 = need * k - (1 - k) * 0, hA = n2 * capA / (capA + capB), hB = n2 - hA;
-      const ta = c.A.e.points.map((p, q) => add(p, Dn, hA * bell(c.A.P.cum[q] - sa, a1, a2)));
-      const tb = c.B.e.points.map((p, q) => add(p, Dn, -hB * bell(c.B.P.cum[q] - sb, b1, b2)));
+    // side by side first; if that can't fit, meet whichever way they face
+    for (const Hn of [norm(hh), norm(sub(pb, pa))]) for (let k = 1; k > 0.2 && !na; k -= 0.025) {
+      const sep = 10.7 + (1 - k) * 8;
+      const D = add(sub(pb, pa), Hn, -sep);
+      if (len(D) > (capA + capB) * 1.1) break;
+      const ta = c.A.e.points.map((p, q) => add(p, D, wA * bell(c.A.P.cum[q] - sa, a1, a2)));
+      const tb = c.B.e.points.map((p, q) => add(p, D, -(1 - wA) * bell(c.B.P.cum[q] - sb, b1, b2)));
       let md = Infinity;
-      for (let q = 0; q < ta.length; q++) if (Math.abs(c.A.P.cum[q] - sa) < Math.max(a1, a2)) for (const r of tb) { const d = len(sub(ta[q], r)); if (d < md) md = d; }
-      if (md >= 12 && md <= 22) { na = ta; nb = tb; break; }
+      // closest the two slides get anywhere the bend moved them
+      for (let q = 0; q < ta.length; q++) {
+        const qa = len(sub(ta[q], c.A.e.points[q])) > 0.5;
+        for (let r = 0; r < tb.length; r += 1) {
+          if (!qa && len(sub(tb[r], c.B.e.points[r])) <= 0.5) continue;
+          const d = len(sub(ta[q], tb[r])); if (d < md) md = d;
+        }
+      }
+      if (md >= 10.5 && md <= 13) { na = ta; nb = tb; break; }
     }
     if (!na) { (data._why ||= []).push('partner'); continue; }
     const W = Math.max(a1, a2, b1, b2);
@@ -303,7 +319,7 @@ export function addCrossings(data, max = 3) {
     const mA = moved(na, c.A.e.points), mB = moved(nb, c.B.e.points);
     let ok = true;
     for (const [p, o] of [...mA, ...mB]) { for (const q of others) if (Math.abs(p[0] - q[0]) < 12.5 && len(sub(p, q)) < 12.5 && len(sub(o, q)) >= 12.5) { ok = false; break; } if (!ok) break; }
-    if (ok) for (const [p, o] of mA) { for (const q of nb) if (len(sub(p, q)) < 11.5 && len(sub(o, q)) >= 11.5) { ok = false; (data._why ||= []).push('partner'); break; } if (!ok) break; }
+    if (ok) for (const [p, o] of mA) { for (const q of nb) if (len(sub(p, q)) < 10.4 && len(sub(o, q)) >= 10.4) { ok = false; (data._why ||= []).push('partner'); break; } if (!ok) break; }
     if (!ok) { (data._why ||= []).push(`clear ${c.A.e.name}x${c.B.e.name}`); continue; }
     c.A.e.points = na.map((p) => p.map((v) => Math.round(v * 100) / 100));
     c.B.e.points = nb.map((p) => p.map((v) => Math.round(v * 100) / 100));

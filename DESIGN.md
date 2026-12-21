@@ -175,3 +175,11 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 - **Playing them:** `fiveStep` in `main.js`. As you near a crossing, it looks for a rider due in the other tube at the same time: another split-screen player, a rival, or a park rider. If nobody is due, a park rider is sent up the other slide and kept on time. Within 16 m of the spot you get "✋ HIGH FIVE! ▶", with an arrow toward their side. The chase camera also turns a little toward them. Press **hype** (keyboard E/Shift, pad hype button, touch hype) or, in VR, reach a hand out to the side (`input.xr.reach`, set in `XRPlay.update`). The press is used by the high-five, so it doesn't fire your hype.
 - **Rewards:** +400 (700 for perfect timing, +200 more if one of you is upside down), +0.3 hype, a boost and a combo bump. The other rider gets a boost too; another human also gets +200 and their own pop. Missing a ready high-five shows "MISSED IT!".
 - **Online later:** zones are plain data keyed by slide id and distance, so a remote rider only needs to send (edge id, s, speed) to take part.
+
+## v3.10: cinematic high-five, tubes nearly touching
+
+- **Closer tubes:** crossings now end 10.4–10.7 m apart centre to centre, so the two tubes (radius 5) almost touch, with about 0.5 m between the glass. They meet side by side across the slide where possible, like the key art; only if that can't fit do they meet over and under. 10 crossings, 2 per level. `findFives` only counts passes under 13.2 m.
+- **Riders reach for each other:** inside 70 m of the spot, both riders slide up their tube wall toward the other tube (`faceTh`/`faceK`, `facePull` for the player, humans and rivals; `n.faceTh`/`faceK` in `updateNPCs` for park riders). At the moment of the slap they're about 1.5–2.5 m apart.
+- **Camera:** the chase camera blends into a two-shot from behind and above the line between you, aimed at where the hands meet. Spray is held off the lens during the shot.
+- **Slow-mo:** when the prompt appears the world drops to 0.3× (music too) for about a second, single screen only, not in VR. After the slap it eases back.
+- The burst at the contact point is smaller and no longer floods the bloom.

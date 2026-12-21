@@ -5,7 +5,7 @@
 // boost for both. Zones are plain data ({ a: {edge, s}, b: {edge, s}, dir }),
 // found from the built level, so an online rider only needs (edge id, s) to
 // take part later.
-const MIN_D = 10.5, MAX_D = 22, NODE_CLEAR = 45;
+const MIN_D = 10.2, MAX_D = 13.2, NODE_CLEAR = 45;
 
 export function findFives(level, max = 6) {
   const edges = level.edges;
