@@ -78,6 +78,10 @@ function clearFrom(P, siblings, fromEnd) {
   return s;
 }
 
+// room to leave at the end of a slide: a fork needs its lanes and choice
+// (last ~215 m), a plain join or an exit only needs the junction itself
+function endGuard(edges, e) { return edges.filter((x) => x.a === e.b).length >= 2 ? 215 : 50; }
+
 export function addRideFeatures(data, opts = {}) {
   if (data._features) return data._features;
   const r = rng((data.endless ? data.endless * 977 : data.id * 7919) + 13);
@@ -91,7 +95,7 @@ export function addRideFeatures(data, opts = {}) {
     const e = edges[idx];
     const P = poly(e.points);
     const s0 = Math.max(60, clearFrom(P, edges.filter((x) => x !== e && x.a === e.a), false) + 15);
-    const s1 = P.L - Math.max(212, clearFrom(P, edges.filter((x) => x !== e && x.b === e.b), true) + 25);
+    const s1 = P.L - Math.max(endGuard(edges, e) - 3, clearFrom(P, edges.filter((x) => x !== e && x.b === e.b), true) + 25);
     if (s1 - s0 < 80) continue;
     const others = [];
     for (const x of edges) if (x !== e) for (const p of x.points) others.push(p);
@@ -170,7 +174,7 @@ export function addRideFeatures(data, opts = {}) {
     e.meters = Math.round(Q.L);
     e.seconds = Math.round(e.seconds * (Q.L / oldLen) * 10) / 10;
     e.moves = placed.map((f) => f.name).concat(airNew ? [airNew] : []);
-    e.moveAt = placed.map((f) => { const m0 = marks.find((x) => x[0] === f && !x[2]), m1 = marks.find((x) => x[0] === f && x[2]); return { name: f.name, u0: Q.cum[m0[1]] / Q.L, u1: Q.cum[m1[1]] / Q.L }; });
+    e.moveAt = placed.map((f) => { const m0 = marks.find((x) => x[0] === f && !x[2]), m1 = marks.find((x) => x[0] === f && x[2]); return { name: f.name, u0: Q.cum[m0[1]] / Q.L, u1: Q.cum[m1[1]] / Q.L, fade: f.fade || 0 }; });
     report.push(`${e.name}: ${e.moves.join(', ')}`);
   }
   data._features = report;
@@ -223,4 +227,89 @@ function carve(P, s, sh, others, s1, CLEAR) {
   }
   sh.endW = endW;
   return { points: pts };
+}
+
+
+// High-five crossings: where two slides come within ~25-130 m of each other
+// mid-ride, bend both towards each other with a smooth bulge so they pass
+// 13 m apart (3 m of glass between the tubes). highfive.js finds the spot.
+export function addCrossings(data, max = 3) {
+  if (data._crossings) return data._crossings;
+  const edges = data.edges, report = [];
+  const info = edges.map((e) => {
+    const P = poly(e.points);
+    // the crossing itself should be on a plain stretch (not inside a loop or corkscrew)
+    const busy = (e.moveAt || []).map((m) => [m.u0 * P.L - 15, m.u1 * P.L + 15]);
+    const air = AIR[e.name]; if (air) busy.push([air[0] * P.L - 60, air[1] * P.L + 60]);
+    return { e, P, busy, lo: 70, hi: P.L - endGuard(edges, e) - 25 };
+  });
+  const free = (I, s) => s > I.lo && s < I.hi && !I.busy.some((b) => s > b[0] && s < b[1]);
+  const cands = [];
+  for (let a = 0; a < info.length; a++) for (let b = a + 1; b < info.length; b++) {
+    const A = info[a], B = info[b];
+    // closest approach per stretch of A, so each pair offers a few spots
+    const local = [];
+    for (let i = 0; i < A.e.points.length; i += 2) {
+      if (!free(A, A.P.cum[i])) continue;
+      let best = null;
+      for (let j = 0; j < B.e.points.length; j += 2) {
+        if (!free(B, B.P.cum[j])) continue;
+        const d = len(sub(A.e.points[i], B.e.points[j]));
+        if (!best || d < best.d) best = { d, i, j };
+      }
+      if (best && best.d > 22 && best.d < 160) local.push(best);
+    }
+    local.sort((x, y) => x.d - y.d);
+    const picked = [];
+    for (const l of local) { if (picked.length >= 4) break; if (picked.every((p) => Math.abs(A.P.cum[p.i] - A.P.cum[l.i]) > 60)) picked.push(l); }
+    for (const l of picked) cands.push({ A, B, ...l });
+  }
+  cands.sort((x, y) => x.d - y.d);
+  const usedE = new Set();
+  for (const c of cands) {
+    if (report.length >= max) break;
+    if (usedE.has(c.A.e) || usedE.has(c.B.e)) continue;
+    const pa = c.A.e.points[c.i], pb = c.B.e.points[c.j];
+    const sa = c.A.P.cum[c.i], sb = c.B.P.cum[c.j];
+    // as wide as the room allows on each side (asymmetric), never too steep
+    const Wd = 50 + c.d * 0.6;
+    const wins = (I, s0) => [Math.min(Wd, s0 - 45), Math.min(Wd * 1.6, I.P.L - endGuard(edges, I.e) - s0)];
+    const [a1, a2] = wins(c.A, sa), [b1, b2] = wins(c.B, sb);
+    // share the bend by how much room each slide has (a slide can't bend
+    // more sharply than ~1:1); one slide may take all of it
+    const capA = Math.max(0, Math.min(a1, a2) * 1.25 - 8), capB = Math.max(0, Math.min(b1, b2) * 1.25 - 8);
+    const need = c.d - 14;
+    if (capA + capB < need) { (data._why ||= []).push(`room ${c.A.e.name}x${c.B.e.name} d${c.d | 0}`); continue; }
+    const Dn = norm(sub(pb, pa));
+    const bell = (x, w1, w2) => { const w = x < 0 ? w1 : w2; return Math.abs(x) >= w ? 0 : Math.cos((x / w) * Math.PI / 2) ** 2; };
+    // if the slides cross at an angle, pulling all the way would make them
+    // clash beside the spot: back off until they keep 12 m everywhere
+    let na = null, nb = null;
+    for (const k of [1, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52]) {
+      const n2 = need * k - (1 - k) * 0, hA = n2 * capA / (capA + capB), hB = n2 - hA;
+      const ta = c.A.e.points.map((p, q) => add(p, Dn, hA * bell(c.A.P.cum[q] - sa, a1, a2)));
+      const tb = c.B.e.points.map((p, q) => add(p, Dn, -hB * bell(c.B.P.cum[q] - sb, b1, b2)));
+      let md = Infinity;
+      for (let q = 0; q < ta.length; q++) if (Math.abs(c.A.P.cum[q] - sa) < Math.max(a1, a2)) for (const r of tb) { const d = len(sub(ta[q], r)); if (d < md) md = d; }
+      if (md >= 12 && md <= 22) { na = ta; nb = tb; break; }
+    }
+    if (!na) { (data._why ||= []).push('partner'); continue; }
+    const W = Math.max(a1, a2, b1, b2);
+    // clearance: moved points against every other slide (and each other)
+    const others = [];
+    for (const x of edges) if (x !== c.A.e && x !== c.B.e) for (const p of x.points) others.push(p);
+    // only points that really moved, and only clashes the move created
+    const moved = (arr, orig) => arr.map((p, k) => [p, orig[k]]).filter(([p, o]) => len(sub(p, o)) > 0.5);
+    const mA = moved(na, c.A.e.points), mB = moved(nb, c.B.e.points);
+    let ok = true;
+    for (const [p, o] of [...mA, ...mB]) { for (const q of others) if (Math.abs(p[0] - q[0]) < 12.5 && len(sub(p, q)) < 12.5 && len(sub(o, q)) >= 12.5) { ok = false; break; } if (!ok) break; }
+    if (ok) for (const [p, o] of mA) { for (const q of nb) if (len(sub(p, q)) < 11.5 && len(sub(o, q)) >= 11.5) { ok = false; (data._why ||= []).push('partner'); break; } if (!ok) break; }
+    if (!ok) { (data._why ||= []).push(`clear ${c.A.e.name}x${c.B.e.name}`); continue; }
+    c.A.e.points = na.map((p) => p.map((v) => Math.round(v * 100) / 100));
+    c.B.e.points = nb.map((p) => p.map((v) => Math.round(v * 100) / 100));
+    usedE.add(c.A.e); usedE.add(c.B.e);
+    report.push(`${c.A.e.name} x ${c.B.e.name} (was ${Math.round(c.d)} m apart)`);
+  }
+  data._crossings = report;
+  return report;
 }

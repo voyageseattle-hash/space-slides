@@ -88,7 +88,7 @@ export class XRPlay {
   update(dt) {
     const xi = this.input.xr;
     this.S.xrCannonWas = xi.cannon; // main.js edge-detects the cannon
-    Object.assign(xi, { steer: 0, tuck: 0, brake: 0, hype: 0, map: 0, tilt: 0, slow: 0, cannon: 0 });
+    Object.assign(xi, { steer: 0, tuck: 0, brake: 0, hype: 0, map: 0, tilt: 0, slow: 0, cannon: 0, reach: 0 });
     if (!this.session) return;
     const menuOn = this.menu.update(dt);
     let handsUp = 0;
@@ -100,6 +100,8 @@ export class XRPlay {
       // hands-up gesture uses grip pose or hand pose, whichever is tracked
       const p = (src?.hand ? h.hand : h.grip).position;
       if (src && p.y > head.y + 0.12) handsUp++;
+      // reaching a hand out to the side, at shoulder height or above: high-five
+      if (src && Math.abs(p.x - head.x) > 0.45 && p.y > head.y - 0.35) xi.reach = 1;
       if (!gp) continue;
       const b = gp.buttons, ax = gp.axes;
       const was = this.prev.get(src) || [];

@@ -34,13 +34,16 @@ const HEAD = GLSL_LIB + /* glsl */`
   uniform float uBeat, uBeatT, uEnergy, uHype, uSpeed;
   uniform float uLaneN, uLaneFrom, uLaneSel; uniform vec3 uLaneCol[4];
   uniform samplerCube uEnv; uniform vec3 uRider;
+  uniform vec4 uFive; // high-five windows: two [s0, s1] ranges where the tube is all glass
   varying vec2 vUv; varying vec3 vN; varying vec3 vW;
 
   // How open the canopy is at this point of the slide (0 closed .. 1 all glass)
   float openness(float s){
     float base = uKind < 0.5 ? 0.2 : uKind < 1.5 ? 0.62 : uKind < 2.5 ? 0.15 : 0.45;
     float o = base + (n1(s/55. + uSeed*13.) - 0.5) * 1.3;
-    return clamp(o, 0.0, 1.0);
+    float f = max(smoothstep(uFive.x - 12., uFive.x, s) * (1. - smoothstep(uFive.y, uFive.y + 12., s)),
+                  smoothstep(uFive.z - 12., uFive.z, s) * (1. - smoothstep(uFive.w, uFive.w + 12., s)));
+    return clamp(max(o, f * 1.15), 0.0, 1.0);
   }
   // >0.5 = glass, <0.5 = wall. Continuous so the boundary can carry a trim light.
   float windowField(float th, float s){
@@ -176,7 +179,7 @@ function uniforms(o) {
     uColor: { value: new THREE.Color(o.color) }, uAlt: { value: new THREE.Color(o.alt) }, uC3: { value: new THREE.Color(o.c3) },
     uKind: { value: o.kind }, uLevel: { value: o.level }, uSeed: { value: o.seed }, uLen: { value: o.len },
     uTime: { value: 0 }, uHi: { value: 0 }, uDim: { value: 0 }, uCutA: o.cutA, uCutB: o.cutB,
-    uLaneN: o.laneN, uLaneFrom: o.laneFrom, uLaneSel: o.laneSel, uLaneCol: o.laneCol,
+    uLaneN: o.laneN, uLaneFrom: o.laneFrom, uLaneSel: o.laneSel, uLaneCol: o.laneCol, uFive: o.five,
     uEnv: ENV, ...RIDER, ...MU,
   };
 }
@@ -187,6 +190,7 @@ export function tubeMaterials(o) {
   o.cutA = { value: 0 }; o.cutB = { value: 0 };
   o.laneN = { value: 0 }; o.laneFrom = { value: 1e9 }; o.laneSel = { value: 0 };
   o.laneCol = { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] };
+  o.five = { value: new THREE.Vector4(-1e9, -1e9, -1e9, -1e9) };
 
   const wall = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: uniforms(o), vertexShader: VS,

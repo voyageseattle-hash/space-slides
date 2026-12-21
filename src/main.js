@@ -19,7 +19,8 @@ import { HUD } from './hud.js';
 import { HoloMap } from './holomap.js';
 import { XRPlay } from './xr.js';
 import { endlessZone } from './endless.js';
-import { addRideFeatures } from './features.js';
+import { addRideFeatures, addCrossings } from './features.js';
+import { findFives } from './highfive.js';
 
 // ---------------------------------------------------------------- setup
 // All shaders here write display-referred colour directly, so colour
@@ -134,7 +135,9 @@ function getLevel(id) {
   if (!levels[id]) {
     const data = isZone(id) ? endlessZone(+id.slice(1), S.endlessSeed) : park.levels.find((l) => l.id === id);
     addRideFeatures(data); // loops, corkscrews, spirals, drops and jumps carved into the atlas routes
+    addCrossings(data);   // bend slides together where they nearly meet, for high-fives
     const L = buildLevel(data);
+    findFives(L); // high-five crossings where two slides pass close by
     L.exitDist = exitDistances(L);
     decorateForks(L);
     levels[id] = L;
@@ -200,7 +203,7 @@ const S = {
 // globals, run the same code, and swap back. Everything level-wide stays in S.
 const PKEYS = ['edge', 's', 'v', 'boost', 'th', 'om', 'edgeTime', 'score', 'combo', 'comboT', 'hype', 'hypeOn', 'choice', 'options', 'q', 'qInit',
   'air', 'steer', 'usedPads', 'shake', 'spin', 'wasAir', 'place', 'draft', 'heat', 'prevEdge', 'autoPick', 'ff', 'freefall', 'ammo', 'ko', 'koT',
-  'koImmune', 'backT', 'backing', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh'];
+  'koImmune', 'backT', 'backing', 'fiveHeld', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh'];
 const players = [{ st: {}, mesh: player, rig, camera, hud, pad: null, kind: 'all' }];
 let cur = 0, split = 1;
 function swapTo(i) {
@@ -233,7 +236,7 @@ function enterLevel(id) {
   ENV.value = L.skyTex;
   dust.material.uniforms.uColor.value.set(L.pal.alt);
   S.edge = L.entry; S.s = 0; S.th = 0; S.om = 0; S.qInit = false; S.ff = null; S.freefall = null;
-  S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0;
+  S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0; fiveRec.clear();
   L.edges.forEach((e) => resetEdgeBubbles(L, e));
   rivals.forEach((r, i) => { r.edge = L.entry; r.lane = [-0.75, 0.75, 0][i]; r.s = 10 + i * 9; r.th = r.lane; r.om = 0; r.v = 31 + i; r.done = false; r.mesh.visible = true; r.ko = 0; });
   if (split > 1) {
@@ -350,6 +353,7 @@ function step(dt, inp) {
   if (!S.air) S.v += (target - S.v) * (1 - Math.exp(-dt * (wantBack || S.v < 0 ? 3 : 0.9)));
   S.boost *= Math.exp(-dt * 0.6);
   if (S.hypeOn > 0) { S.hypeOn -= dt; S.boost = Math.max(S.boost, 16); }
+  if (!S.auto && fiveStep(inp, dt)) inp = { ...inp, hype: 0 }; // the hype button high-fives at a crossing
   if (inp.hype && S.hype >= 1 && S.hypeOn <= 0) { S.hypeOn = 5; S.hype = 0; S._hypeReady = false; hud.pop('HYPE!', '#ff9bd4'); audio.warp(); burst(PARTY, 160, 16); flash = 0.35; }
   const vel = S.v + S.boost + S.draft;
   const sPrev = S.s;
@@ -511,6 +515,108 @@ function bumpFX(A, B, J, nx) {
   else if (k > 0.5) hud.pop('OOF!', '#bff6ff');
 }
 const _npcP = new THREE.Vector3();
+// ---------------------------------------------------------------- high-fives
+// At a crossing (level.fives, see highfive.js) another rider passing in the
+// other tube can be high-fived with the hype button (or a hand reached out in
+// VR). If nobody is due to pass, a park rider is sent round to meet you.
+const FIVE_WIN = 16;
+const fiveRec = new Map(), fiveFX = [], fiveLook = { mesh: null, k: 0, who: 0 };
+function fivePartners(other) {
+  const list = [];
+  players.forEach((p, i) => { const h = i === cur ? null : p.st; if (h && !h.done && h.edge === other.edge) list.push({ o: h, v: h.v + (h.boost || 0), mesh: p.mesh, kind: 'human', i }); });
+  for (const r of rivals) if (!r.done && !r.off && r.edge === other.edge) list.push({ o: r, v: r.v, mesh: r.mesh, kind: 'rival' });
+  for (const n of S.level.npcs || []) if (n.edge === other.edge) list.push({ o: n, v: n.edge.path.len / Math.max(4, n.edge.data.seconds) * 0.95, mesh: n.mesh, kind: 'npc' });
+  return list;
+}
+function fiveStep(inp, dt) {
+  const L = S.level, e = S.edge;
+  if (!L.fives || S.air || S.ff) { S.fiveHeld = !!(inp.hype || inp.reach); return false; }
+  const want = !!(inp.hype || inp.reach), pressed = want && !S.fiveHeld;
+  S.fiveHeld = want;
+  const vel = Math.max(5, S.v + S.boost + S.draft);
+  let used = false;
+  for (const z of L.fives) for (const [me, other] of [[z.a, z.b], [z.b, z.a]]) {
+    if (me.edge !== e) continue;
+    const ds = me.s - S.s, key = `five${z.id}${me === z.a ? 'a' : 'b'}`;
+    if (ds > 260 || ds < -FIVE_WIN - 2 || S.usedPads.has(key)) continue;
+    const tm = ds / vel;
+    // who will be in the other tube when we pass?
+    let best = null, bt = 0.9;
+    for (const c of fivePartners(other)) {
+      const tc = (other.s - c.o.s) / Math.max(5, c.v);
+      if (tc > -1 && Math.abs(tc - tm) < bt) { bt = Math.abs(tc - tm); best = c; }
+    }
+    if ((!best || bt > 0.35) && ds > 30 && !S.usedPads.has(key + 'r')) {
+      // send a park rider round so there's someone to slap hands with (as
+      // soon as they can start far enough up the other slide to arrive with you)
+      const v = other.edge.path.len / Math.max(4, other.edge.data.seconds) * 0.95, s0 = other.s - v * tm;
+      if (s0 > 4) {
+        S.usedPads.add(key + 'r');
+        const npcs = (L.npcs || []).filter((n) => n.edge !== e && n.mesh.position.distanceTo(player.position) > 90);
+        const n = npcs[Math.floor(Math.random() * npcs.length)];
+        if (n) { n.edge = other.edge; n.s = s0; n.th = 0; fiveRec.set(key + cur, n); }
+      }
+    }
+    // keep the park rider we sent on time as your speed changes
+    const rec = fiveRec.get(key + cur);
+    if (rec && rec.edge === other.edge && ds > 0) {
+      const v = other.edge.path.len / Math.max(4, other.edge.data.seconds) * 0.95;
+      rec.s += (other.s - v * tm - rec.s) * Math.min(1, dt * 3);
+    }
+    if (!best) continue;
+    const gap = Math.abs(other.s - best.o.s);
+    // turn the chase camera a little toward them as you close in
+    if (ds < 70 && ds > -FIVE_WIN) { fiveLook.mesh = best.mesh; fiveLook.k = Math.min(1, (70 - Math.max(0, ds)) / 50); fiveLook.who = cur; }
+    if (Math.abs(ds) < FIVE_WIN && gap < 24) {
+      if (!S.usedPads.has(key + 'p')) {
+        S.usedPads.add(key + 'p');
+        // point at them: which side of you is the other tube?
+        const side = _pv.copy(best.mesh.position).sub(player.position).dot(RGT) < 0 ? '◀ ' : '';
+        const side2 = side ? '' : ' ▶';
+        hud.pop(`${side}${z.flip ? '🙃' : '✋'} HIGH FIVE!${side2}`, '#ffd05e'); audio.choose?.();
+      }
+      if (pressed) { S.usedPads.add(key); highFive(z, best, Math.abs(ds) < 5 && gap < 9); used = true; }
+    } else if (ds < -FIVE_WIN + 1 && S.usedPads.has(key + 'p')) { S.usedPads.add(key); hud.pop('MISSED IT!', '#bff6ff'); }
+  }
+  return used;
+}
+function highFive(z, c, perfect) {
+  const pts = (perfect ? 700 : 400) + (z.flip ? 200 : 0);
+  addScore(pts); bumpCombo(1, 0.3);
+  S.hype = Math.min(1, S.hype + 0.3); S.boost = Math.min(S.boost + 10, 26);
+  if (S.hype >= 1 && !S._hypeReady) { S._hypeReady = true; }
+  hud.pop(perfect ? 'PERFECT HIGH FIVE!' : z.flip ? 'UPSIDE-DOWN HIGH FIVE!' : 'HIGH FIVE!', '#ffd05e');
+  hud.flash('#ffd05e');
+  // the other rider gets a boost too
+  if (c.kind === 'rival') c.o.v += 8;
+  else if (c.kind === 'human') { c.o.boost = Math.min((c.o.boost || 0) + 10, 26); c.o.hype = Math.min(1, (c.o.hype || 0) + 0.3); c.o.score = (c.o.score || 0) + 200; players[c.i]?.hud.pop('HIGH FIVE!', '#ffd05e'); }
+  c.o.wobA = 0.5;
+  // light burst where your hands meet, plus a floating badge
+  _pp.copy(player.position).lerp(c.mesh.position, 0.5);
+  for (let k = 0; k < 160; k++) {
+    _pv.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(6 + Math.random() * 12);
+    particles.emit(_pp, _pv, PARTY_C[k % PARTY_C.length], 0.25 + Math.random() * 0.35, 0.7 + Math.random() * 0.6);
+  }
+  for (let k = 0; k < 90; k++) {
+    _pv.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar(4 + Math.random() * 8);
+    particles.emit(player.position, _pv, PARTY_C[k % PARTY_C.length], 0.2 + Math.random() * 0.3, 0.6 + Math.random() * 0.5);
+  }
+  const b = labelSprite(z.flip ? '🙃 HIGH FIVE!' : '✋ HIGH FIVE!', '#ffd05e', 0.55);
+  b.position.copy(player.position).addScaledVector(UPV, 3.2); scene.add(b); fiveFX.push({ b, t: 0 });
+  audio.star(); audio.pad?.(); celebrate(2); flash = Math.max(flash, 0.25); S.shake = Math.max(S.shake, 0.3);
+  rumble(0.8, 1, 260);
+}
+const PARTY_C = PARTY.map((c) => new THREE.Color(c));
+function updateFiveFX(dt) {
+  fiveLook.k = Math.max(0, fiveLook.k - dt * 0.8);
+  for (let i = fiveFX.length - 1; i >= 0; i--) {
+    const f = fiveFX[i]; f.t += dt;
+    f.b.position.y += dt * 3; f.b.material.opacity = Math.max(0, 1 - f.t / 1.6);
+    f.b.scale.multiplyScalar(1 + dt * 0.4);
+    if (f.t > 1.6) { scene.remove(f.b); f.b.material.map?.dispose(); f.b.material.dispose(); fiveFX.splice(i, 1); }
+  }
+}
+
 // ---------------------------------------------------------------- water cannons
 // A jet of water fired down the tube. It travels in tube coordinates, so it
 // follows the slide round bends. Hitting a rider knocks them off their tube
@@ -942,6 +1048,7 @@ function chaseCam(headUp) {
       S.camClamp = (S.camClamp || 0) + 1;
     }
   }
+  if (fiveLook.mesh && fiveLook.who === cur && fiveLook.k > 0.01) { _cv.copy(fiveLook.mesh.position).sub(player.position); if (_cv.length() < 40) _ct.addScaledVector(_cv, fiveLook.k * 0.25); }
   camera.position.copy(rig.worldToLocal(_cw2));
   camera.up.copy(headUp);
   camera.lookAt(_ct);
@@ -1278,6 +1385,7 @@ function splitFrame(dt, rdt, draw) {
   L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
   updateCuts(dt);
   updateFX(dt);
+  updateFiveFX(dt);
   // HUDs + minimaps
   const dots = [...hs.map((h, j) => ({ edge: h.edge, s: h.s, done: h.done, mapColor: P_COLORS[j], j })),
     ...rivals.filter((r) => !r.off).map((r) => ({ edge: r.edge, s: r.s, done: r.done, mapColor: hexCol(r.color) }))];
@@ -1411,6 +1519,7 @@ function frame(dt, draw) {
   for (const u of L.updaters) u(S.t, cw);
   updateCuts(dt);
   updateFX(dt);
+  updateFiveFX(dt);
   hud.update(S, dt, rivals);
   holo.root.visible = !S.auto && S.mode !== 'title';
   holo.compact = menus.device === 'touch';

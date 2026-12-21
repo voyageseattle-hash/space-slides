@@ -5,7 +5,7 @@ export class Input {
   constructor(pads, touch) {
     this.pads = pads; this.touch = touch;
     this.keys = new Set();
-    this.xr = { steer: 0, tuck: 0, brake: 0, hype: 0, slow: 0, cannon: 0 };
+    this.xr = { steer: 0, tuck: 0, brake: 0, hype: 0, slow: 0, cannon: 0, reach: 0 };
     this.pressed = new Set();
     addEventListener('keydown', (e) => {
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
@@ -38,6 +38,6 @@ export class Input {
       if (Math.abs(src.steer) > Math.abs(steer)) steer = src.steer;
       tuck = Math.max(tuck, src.tuck); brake = Math.max(brake, src.brake); hype = Math.max(hype, src.hype ? 1 : 0); slow = Math.max(slow, src.slow ? 1 : 0);
     }
-    return { steer: Math.max(-1, Math.min(1, steer)), tuck, brake, hype, slow };
+    return { steer: Math.max(-1, Math.min(1, steer)), tuck, brake, hype, slow, reach: this.xr.reach ? 1 : 0 };
   }
 }
