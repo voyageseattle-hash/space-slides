@@ -1506,7 +1506,7 @@ function frame(dt, draw) {
   // ---- slow motion: hold to slow the world (and the music) down; the meter
   // drains in ~3.5 s and refills slowly, and everyone slows, so races stay fair
   const riding = S.mode === 'ride' && !S.auto && !holo.expanded;
-  const wantSlow = riding && inp.slow && (S.slowM ?? 1) > 0.03 && !S.warp;
+  const wantSlow = !!(riding && inp.slow && (S.slowM ?? 1) > 0.03 && !S.warp);
   S.slowM = Math.max(0, Math.min(1, (S.slowM ?? 1) + (wantSlow ? -rdt / 3.5 : riding ? rdt / 25 : 0)));
   const vrNow = renderer.xr.isPresenting;
   fiveSlow = Math.max(0, fiveSlow - rdt);
