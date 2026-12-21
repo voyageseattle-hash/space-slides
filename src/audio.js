@@ -6,19 +6,22 @@
 // for all of them. SFX briefly duck the music, a fast compressor on the
 // master holds the sum down, and a soft clipper after it catches the few ms
 // the compressor's attack lets through (Web Audio's compressor also adds
-// makeup gain, so on its own the sum went over 0 dBFS on sound hits)
-// on the master keeps the sum from ever clipping.
+// makeup gain, so on its own the sum went over 0 dBFS on sound hits).
 //
-// Mix targets (measured through this exact chain with audio-tools/mixcheck):
-//   music in a ride   about -17 LUFS integrated (drops peak near -15)
-//   big moments       crash, splash, catch, launch, warp, star, trick(2):
-//                     max momentary about -16 LUFS, over the ducked music
-//   gameplay ticks    pickup, pad, bump, cannon, trick(0): -20 to -23 LUFS
-//   UI and slow-mo    choose, slowIn/Out: about -25 LUFS, felt more than heard
-//   water bed         -32 (slow) to -25 LUFS (flat out)
+// Mix targets, measured through this exact chain with audio-tools/mixcheck
+// (a scripted ride, all 5 levels; "vs music" = the sound's own loudness
+// against the music at that moment):
+//   music in a ride   -17.0 to -17.8 LUFS integrated, mix about -16.4
+//   big moments       launch, swell, catch, crash, splash, star, warp,
+//                     trick(1/2): level with the music, -1 to +3 dB
+//   gameplay ticks    pickup, pad, bump, cannon, choose, trick(0): 2-6 dB under
+//   UI and slow-mo    slowIn/Out, menu clicks on the title: 5-9 dB under
+//   water bed         about -27 LUFS (max -25.5 flat out)
+//   master peak       -0.5 dBFS (soft clip ceiling -0.45)
 // LEVELS is each sound's trim in dB on top of its synth volume; retune here,
-// not at the call site. New sounds: add a method that starts with this.lv(name)
-// and give it an entry here.
+// not at the call site. New sounds: add a method that starts with this.lv(name),
+// plays its voices through this._t() / this._n() (not tone/noise, which reset
+// the trim) and has an entry here.
 export const LEVELS = {
   pickup: 8, pad: 10, bump: 8, cannon: 8.5, choose: 10.5,
   star: 5.5, crash: 8, launch: 7, catch: 1.5, splashHit: 7, warp: 4,

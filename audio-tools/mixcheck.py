@@ -36,9 +36,11 @@ for k in keys:
     print(f'{k}: music {Imus:.1f} LUFS, mix {Imix:.1f} LUFS, peak {pk:.1f} dBFS' + (f', water bed {bed[0]:.1f} LUFS (max {bed[1]:.1f})' if bed and bed[0] > -70 else ''))
     by = {}
     for t, name in ev:
-        # momentary frames are stamped at the end of their 400 ms window
-        a, b = window_max(mm, t + 0.1, t + 1.0), window_max(mu, t + 0.1, t + 1.0)
-        c = window_max(ms, t + 0.1, t + 1.0)
+        # momentary frames are stamped at the end of their 400 ms window;
+        # the swell rises for ~2 s, so look over its whole length
+        w = 2.2 if name == 'swell' else 1.0
+        a, b = window_max(mm, t + 0.1, t + w), window_max(mu, t + 0.1, t + w)
+        c = window_max(ms, t + 0.1, t + w)
         by.setdefault(name, []).append((a, a - b, c - b))
     for name, v in sorted(by.items()):
         mx = max(x[0] for x in v); lift = sum(x[1] for x in v) / len(v); rel = sum(x[2] for x in v) / len(v)
