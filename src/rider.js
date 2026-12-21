@@ -238,8 +238,104 @@ function tick(g, frame) {
   if (act.lean_left) act.lean_left.setEffectiveWeight(Math.max(0, -s));
   if (act.idle) act.idle.setEffectiveWeight(1 - Math.abs(s));
   for (const p of M.riderParts) p.visible = body.visible;
+  if (M.rest) for (const [b, q, v] of M.rest) { b.quaternion.copy(q); b.position.copy(v); } // undo last frame's overlay on bones the clips don't key
   M.mixer.update(dt);
+  // knocked off: koPose moves the (empty) body group, so carry that onto the model
+  const y0 = body.userData.y0;
+  if (y0 != null) { M.model.position.set(0, body.position.y - y0, body.position.z - (body.userData.z0 ?? 0)); M.model.rotation.x = body.rotation.x; }
+  if (body.visible) react(g, M, s, dt);
 }
+
+// ------------------------------------------------------- seated reactions
+// Small procedural poses layered on top of the clips: cheer (arms up),
+// brace (hunch over the handles), bump (a jolt that rings out), and the air
+// tricks main.js reports in g.userData.trick ('grab' | 'flip' | 'spin' | 'air').
+// Targets are directions in the rider's own frame (x right, y up, -z forward),
+// so they read the same whichever way up the rider is.
+const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
+const POSE = {
+  //            upperarm L       forearm L          thigh L            shin L          chest, head (pitch, + = back)
+  cheer: { ua: V(-0.5, 1, 0.08), fa: V(-0.18, 1, -0.05), chest: 0.14, head: 0.22 },
+  grab: { ua: V(-1, 0.35, 0.1), fa: V(-1, 0.6, 0.05), uaR: V(0.45, -0.55, -0.8), faR: V(0.25, -0.75, -0.7),
+    th: V(-0.25, 0.5, -0.85), sh: V(-0.1, -0.9, -0.3), chest: -0.35, spine: -0.3, head: 0.12 },
+  flip: { ua: V(-0.32, -0.3, -0.95), fa: V(0.25, -0.45, -0.85), th: V(-0.2, 0.8, -0.6), sh: V(-0.06, -0.55, 0.45), chest: -0.5, spine: -0.15, head: -0.28 },
+  spin: { ua: V(-1, 0.12, 0.05), fa: V(-1, 0.25, -0.05), chest: -0.05, head: 0 },
+  air: { ua: V(-0.85, 0.5, -0.3), fa: V(-0.75, 0.65, -0.35), chest: -0.08, head: 0.05 },
+};
+const mirror = (v) => (v ? new THREE.Vector3(-v.x, v.y, v.z) : null);
+for (const k in POSE) { const p = POSE[k]; p.uaR ??= mirror(p.ua); p.faR ??= mirror(p.fa); p.thR = mirror(p.th); p.shR = mirror(p.sh); }
+const TRICKS = ['grab', 'flip', 'spin', 'air'];
+const _qg = new THREE.Quaternion(), _qgi = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qd = new THREE.Quaternion();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _t = new THREE.Vector3(), _ax = new THREE.Vector3();
+const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+
+// rotate a bone by qLocal, given in the rider's frame
+function turn(bone, q) {
+  _qd.copy(_qg).multiply(q).multiply(_qgi);                  // rider frame -> world
+  bone.parent.getWorldQuaternion(_qp); bone.getWorldQuaternion(_qb);
+  bone.quaternion.copy(_qp.invert().multiply(_qd.multiply(_qb)));
+  bone.updateMatrixWorld(true);
+}
+function spinBone(bone, axis, ang) { if (bone && Math.abs(ang) > 1e-4) turn(bone, _qd.setFromAxisAngle(axis, ang).clone()); }
+// point bone -> child along a blend of its animated direction and the targets
+function aim(bone, child, list) {
+  if (!bone || !child) return;
+  let W = 0; _t.set(0, 0, 0);
+  for (const [dir, w] of list) if (dir && w > 0.001) { _t.addScaledVector(dir, w); W += w; }
+  if (W < 0.001) return;
+  bone.getWorldPosition(_a); child.getWorldPosition(_b);
+  _b.sub(_a).applyQuaternion(_qgi).normalize();               // animated direction, rider frame
+  const k = Math.min(1, W);
+  _t.multiplyScalar(k / W).addScaledVector(_b, 1 - k).normalize();
+  turn(bone, new THREE.Quaternion().setFromUnitVectors(_b, _t));
+}
+
+function react(g, M, steer, dt) {
+  const ud = g.userData, R = ud.react || (ud.react = {});
+  if (!M.bones) { M.bones = {}; M.model.traverse((o) => { if (o.isBone) M.bones[o.name] = o; }); M.rest = Object.values(M.bones).map((b) => [b, b.quaternion.clone(), b.position.clone()]); M.w = { cheer: 0, brace: 0, grab: 0, flip: 0, spin: 0, air: 0 }; M.bump = 0; M.bumpT = 0; M.t = 0; }
+  const B = M.bones, w = M.w;
+  M.t += dt;
+  // what we want this frame
+  const trick = ud.trick || null;
+  R.cheer = Math.max(0, (R.cheer || 0) - dt);
+  if (R.bump > 0) { M.bump = Math.max(M.bump, Math.min(1, R.bump)); M.bumpT = 0; M.bumpSide = R.bumpSide || (Math.random() < 0.5 ? -1 : 1); R.bump = 0; }
+  const want = { cheer: !trick && R.cheer > 0 ? 1 : 0, brace: trick ? 0 : Math.min(1, R.brace || 0) };
+  for (const k of TRICKS) want[k] = trick === k ? 1 : 0;
+  // grabs and cheers snap in, everything eases out
+  for (const k in w) { const rate = want[k] > w[k] ? (k === 'cheer' || k === 'grab' ? 14 : 9) : 5; w[k] += (want[k] - w[k]) * Math.min(1, dt * rate); }
+  M.bumpT += dt; const bump = M.bump * Math.exp(-M.bumpT * 5) * Math.cos(M.bumpT * 26); if (M.bumpT > 1.2) M.bump = 0;
+  const any = w.cheer + w.brace + w.grab + w.flip + w.spin + w.air + Math.abs(bump) + Math.abs(steer);
+  if (any < 0.01) return;
+  g.updateMatrixWorld(true);
+  g.getWorldQuaternion(_qg); _qgi.copy(_qg).invert();
+  const pump = w.cheer * 0.12 * Math.sin(M.t * 9);              // fists pump while cheering
+  // torso: hunch, lean back, jolt; head looks into the turn
+  const chestP = w.brace * -0.3 + bump * -0.12 + TRICKS.reduce((a, k) => a + w[k] * POSE[k].chest, 0) + w.cheer * POSE.cheer.chest;
+  const headP = w.brace * -0.14 + TRICKS.reduce((a, k) => a + w[k] * POSE[k].head, 0) + w.cheer * POSE.cheer.head;
+  spinBone(B.spine, AX.z, bump * 0.22 * (M.bumpSide || 1));
+  spinBone(B.spine, AX.x, TRICKS.reduce((a, k) => a + w[k] * (POSE[k].spine || 0), 0));
+  spinBone(B.chest, AX.x, chestP);
+  spinBone(B.head, AX.x, headP);
+  spinBone(B.head, AX.y, -steer * 0.32 * (1 - w.flip) + w.spin * 0.45 * Math.sign(ud.spinDir || 1));
+  spinBone(B.head, AX.z, -bump * 0.18 * (M.bumpSide || 1));
+  // arms and legs
+  const L = (k) => [POSE[k], w[k]];
+  const poses = [L('cheer'), L('grab'), L('flip'), L('spin'), L('air')];
+  const up = pump ? new THREE.Vector3(0, pump, 0) : null;
+  aim(B.upperarm_L, B.forearm_L, poses.map(([p, k]) => [p.ua, k]));
+  aim(B.forearm_L, B.hand_L, poses.map(([p, k]) => [p.fa, k]).concat(up ? [[up, Math.abs(pump)]] : []));
+  aim(B.upperarm_R, B.forearm_R, poses.map(([p, k]) => [p.uaR, k]));
+  aim(B.forearm_R, B.hand_R, poses.map(([p, k]) => [p.faR, k]).concat(up ? [[up, Math.abs(pump)]] : []));
+  aim(B.thigh_L, B.shin_L, poses.map(([p, k]) => [p.th, k]));
+  aim(B.shin_L, B.foot_L, poses.map(([p, k]) => [p.sh, k]));
+  aim(B.thigh_R, B.shin_R, poses.map(([p, k]) => [p.thR, k]));
+  aim(B.shin_R, B.foot_R, poses.map(([p, k]) => [p.shR, k]));
+}
+
+// main.js calls these on the player's (or a rival's) group
+export function riderCheer(g, secs = 1.2) { const R = g.userData.react || (g.userData.react = {}); R.cheer = Math.max(R.cheer || 0, secs); }
+export function riderBump(g, k = 0.6, side = 0) { const R = g.userData.react || (g.userData.react = {}); R.bump = Math.max(R.bump || 0, k); R.bumpSide = side; }
+export function riderBrace(g, k) { const R = g.userData.react || (g.userData.react = {}); R.brace = k; }
 
 // Plays the splash_hit clip once (for a wipe-out, a bump or a big landing).
 export function riderSplash(g) {

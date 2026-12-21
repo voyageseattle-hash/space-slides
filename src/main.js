@@ -7,7 +7,7 @@ import { ENV, RIDER } from './tubes.js';
 import { initSky } from './sky.js';
 import { FreefallFX } from './freefall.js';
 import { Post, Particles, Fireworks, ringBurst, makeDust } from './fx.js';
-import { makeRider, riderReady } from './rider.js';
+import { makeRider, riderReady, riderCheer, riderBump, riderBrace } from './rider.js';
 import { Audio } from './audio.js';
 import { Music, BEAT, MU, CREDITS } from './music.js';
 import { Input } from './input.js';
@@ -323,7 +323,7 @@ function scoreTrick(t) {
   if (t.sketchy && !t.pts) { S.wobA = 0.5; S.combo = 1; audio.crash?.(); return; }
   if (audio.trick) audio.trick(t.big ? (t.pts >= 1500 ? 2 : 1) : 0); else audio.star();
   burst(t.big ? PARTY : [t.color, '#ffffff'], t.big ? 180 : 90, t.big ? 15 : 11);
-  if (t.big) { flash = 0.2; celebrate(2); rumble(0.6, 0.6, 220); } else rumble(0.25, 0.4, 90);
+  if (t.big) { flash = 0.2; celebrate(2); rumble(0.6, 0.6, 220); riderCheer(player, 1.1); } else rumble(0.25, 0.4, 90);
 }
 function landTrick() {
   const t = airLand(S, S.spin, music.beatError());
@@ -336,7 +336,7 @@ function stat(k, n = 1) { if (S.stats) S.stats[k] = (S.stats[k] || 0) + n; }
 function crash() {
   if (S.hypeOn > 0) { hud.pop('SMASH!', '#ff9bd4'); addScore(150, 'skill'); return; }
   S.v *= 0.55; S.boost = 0; S.combo = 1; S.shake = 0.5; stat('crashes'); S.flow = Math.max(0, (S.flow ?? 1) - 0.15);
-  hud.pop('SPLASH!', '#ff6b6b'); hud.flash('#ff4d6d'); audio.crash();
+  hud.pop('SPLASH!', '#ff6b6b'); hud.flash('#ff4d6d'); audio.crash(); riderBump(player, 1);
   burst(['#bff6ff', '#ffffff', '#7fd8ff'], 200, 14);
 }
 
@@ -586,6 +586,8 @@ function bumpFX(A, B, J, nx) {
     particles.emit(_bp, _pv.add(FWD.clone().multiplyScalar(S.v * 0.8)), SPRAY, 0.18 + Math.random() * 0.3, 0.4 + Math.random() * 0.5, _pg.copy(UPV).multiplyScalar(-14));
   }
   S.shake = Math.max(S.shake, 0.2 + 0.45 * k);
+  const side = Math.sign(_pv.copy(tm ? tm.position : player.position).sub(player.position).dot(RGT)) || 0;
+  riderBump(player, 0.35 + 0.6 * k, -side); if (tm) riderBump(tm, 0.35 + 0.6 * k, side);
   audio.bump();
   if (k > 0.45) { audio.tone?.(70, 0.25, 'sine', 0.18 * k, 0.6); rumble(0.9 * k, 0.6, 220); }
   // you hit them from behind: reward it
@@ -689,7 +691,7 @@ function highFive(z, c, perfect) {
   S.hype = Math.min(1, S.hype + 0.3); S.boost = Math.min(S.boost + 10, 26);
   if (S.hype >= 1 && !S._hypeReady) { S._hypeReady = true; }
   hud.pop(perfect ? 'PERFECT HIGH FIVE!' : z.flip ? 'UPSIDE-DOWN HIGH FIVE!' : 'HIGH FIVE!', '#ffd05e');
-  hud.flash('#ffd05e');
+  hud.flash('#ffd05e'); riderCheer(player, 0.9); if (c.mesh) riderCheer(c.mesh, 0.9);
   // the other rider gets a boost too
   if (c.kind === 'rival') c.o.v += 8;
   else if (c.kind === 'human') { c.o.boost = Math.min((c.o.boost || 0) + 10, 26); c.o.hype = Math.min(1, (c.o.hype || 0) + 0.3); c.o.score = (c.o.score || 0) + 200; players[c.i]?.hud.pop('HIGH FIVE!', '#ffd05e'); }
@@ -903,7 +905,7 @@ function poseRival(r) {
 }
 
 function finishLevel(node) {
-  if (!S.auto) celebrate(4);
+  if (!S.auto) { celebrate(4); riderCheer(player, 2.5); }
   if (split > 1) { partyFinish(node); return; }
   if (S.zone) {
     if (!S.auto) {
@@ -1041,7 +1043,7 @@ function startFreefall(e) {
   S.spin = 0; ffOwner = cur;
   { const f = S.ff; ffx.start(f, (u, out, tan) => ffPoint(f, u, out, tan), S.level.pal, S.v + S.boost); }
   if (!S.auto) {
-    music.freefall(true); audio.launch(D);
+    music.freefall(true); audio.launch(D); riderCheer(player, 1.0);
     hud.pop('LAUNCH!', '#7ff6ff');
     burst(['#bff6ff', '#ffffff', '#7ff6ff'], 220, 22); flash = 0.3; S.shake = 0.6;
   }
@@ -1133,6 +1135,7 @@ function endFreefall() {
   courseTag('CAUGHT IT!', '#ffd05e', true);
   landTrick();
   burst(PARTY, 260, 20); flash = 0.25; S.shake = 0.8; celebrate(4);
+  riderBump(player, 0.8); riderCheer(player, 1.6);
 }
 
 function poseRider(dt) {
@@ -1171,6 +1174,12 @@ function poseRider(dt) {
   const ud = player.userData;
   ud.trick = S.tk ? (gk > 0 ? 'grab' : Math.abs(S.tk.flip) > 0.3 ? 'flip' : Math.abs(S.spin) > 0.3 ? 'spin' : 'air') : null;
   ud.trickT = S.tk ? S.tk.t : 0;
+  if (S.tk && Math.abs(S.spin) > 0.05) ud.spinDir = Math.sign(S.spin);
+  // brace: grip and hunch as a big launch winds up, on steep drops and under heavy boost
+  let brace = 0;
+  if (!S.ff && S.swellEdge === e && e.air && s < e.air[0]) brace = Math.min(1, 1.15 - (e.air[0] - s) / Math.max(10, S.v + S.boost) / 2.2);
+  if (!S.ff) brace = Math.max(brace, Math.min(1, (-fr.tan.y - 0.45) * 2.2), Math.min(0.6, (S.boost || 0) / 40));
+  riderBrace(player, Math.max(0, brace));
   if (S.wobA > 0.01) { player.rotateZ(S.wobA * Math.sin(S.t * 22)); S.wobA *= Math.exp(-dt * 4); }
   koPose(S, player, dt);
   const body = player.userData.body;
