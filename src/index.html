@@ -52,6 +52,8 @@ kbd.g.dpad{min-width:1.5em;padding:0 .25em}
 .lvl:hover{background:#ffffff22}
 .links{display:flex;gap:18px;margin-top:auto;padding-top:8px}
 .link{color:var(--quiet);text-decoration:underline;text-underline-offset:3px}
+.big .mg{display:block;font:700 12px system-ui,sans-serif;letter-spacing:.06em;opacity:.75;margin-top:3px}
+@media (max-height:500px){.big .mg{display:none}}
 .big.alt{background:#59eafa;color:#04223a;box-shadow:0 6px 0 #1a8fb0}
 .stats{color:var(--gold);font-size:14px}
 
@@ -68,6 +70,21 @@ kbd.g.dpad{min-width:1.5em;padding:0 .25em}
 .pslot.in b{color:var(--pc);text-shadow:0 0 18px var(--pc)}
 .pslot.in span{color:#fff;font-weight:800}
 .plevel{display:flex;align-items:center;gap:10px}
+.overlay .panel.partyp{width:min(760px,94vw);background:linear-gradient(160deg,#2a1460f2,#0a1433f5 55%,#3a0f3af5);border:1px solid #ff9bd455;box-shadow:0 0 0 1px #ffffff14 inset,0 2px 0 #ffffff30 inset,0 -8px 0 #00000040 inset,0 30px 80px #000a,0 0 70px #ff6fd033;transform:perspective(1200px) rotateX(4deg)}
+.partyp h2{font:400 58px/1 var(--disp)!important;background:linear-gradient(90deg,#ffd05e,#ff9bd4 50%,#b48cff);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 0 #0007) drop-shadow(0 0 20px #ff6fd055)}
+#party-slots .pslot{transform:perspective(600px) rotateX(8deg);box-shadow:0 10px 0 #00000055,inset 0 1px 0 #ffffff22}
+#party-slots .pslot.in{transform:perspective(600px) rotateX(0) translateY(-4px);box-shadow:0 14px 0 #00000055,0 0 26px color-mix(in srgb,var(--pc) 45%,transparent),inset 0 1px 0 #ffffff44}
+.pslot .pready{color:var(--pc)!important;font-weight:900;letter-spacing:.2em;opacity:1!important}
+.pslot .pjoin{letter-spacing:.2em;font-weight:800;animation:glow .7s infinite alternate}
+.pcourse{display:flex;gap:14px;align-items:center;background:#00000033;border:1px solid #ffffff18;border-radius:16px;padding:10px}
+.pcourse canvas{width:300px;height:150px;border-radius:12px;background:radial-gradient(#0f2a5a,#060d22);border:1px solid #7ff6ff40;box-shadow:0 0 18px #29d8ff33 inset}
+.pinfo{flex:1;min-width:0}.pinfo p{margin:6px 0 4px;font-size:14px;color:#d7e4f5}.pinfo small{color:var(--quiet);font-size:12px}
+.pgoal{margin:0;text-align:center;font-weight:700;font-size:13px;color:var(--gold)}
+@media (max-width:640px){.pcourse{flex-direction:column}.pcourse canvas{width:100%;height:auto}}
+.pgoalrow{display:flex;gap:12px;align-items:center}
+#pause-map{width:190px;height:95px;border-radius:12px;background:radial-gradient(#0f2a5a,#060d22);border:1px solid #7ff6ff40;flex:none}
+#pause-goal{flex:1;font-size:13px;color:#d7e4f5;line-height:1.5}#pause-goal b{color:var(--gold);font:400 18px var(--disp);display:block}
+@media (max-height:520px){#pause-map{display:none}}
 .plevel button{font:400 22px var(--disp);width:46px;height:46px;border-radius:12px;background:#ffffff14}
 #party-level{flex:1;text-align:center;font:400 26px var(--disp)}
 #party-level span{color:var(--c);text-shadow:0 0 16px var(--c)}
@@ -242,6 +259,59 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 @media (max-height:500px) and (orientation:landscape){.panel{padding:16px 24px;gap:10px}.logo{font-size:40px}.big{padding:10px 18px;font-size:21px}.tag{display:none}#place{font-size:40px}#speed{font-size:36px}#score{font-size:26px}#tl{top:calc(8px + env(safe-area-inset-top))}}
 @media (max-width:720px){#title{grid-template-columns:1fr;grid-template-rows:34vh 1fr}#title-art{order:-1}.panel{padding:20px}#place{font-size:44px}#speed{font-size:40px}#score{font-size:28px}}
 @media (prefers-reduced-motion:reduce){#pop.on,#level-card.on,#results.on{animation-duration:.01s}}
+
+/* v3.11: objective strip, trick cards, course tags, recap */
+#obj{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:min(460px,46vw);background:#06122ad0;padding:6px 14px 7px;border-radius:14px;border:1px solid #ffffff1f;box-shadow:0 6px 20px #0008;text-align:center;font:700 12px system-ui,sans-serif;letter-spacing:.16em;color:var(--quiet)}
+#obj .om{display:inline-block;padding:2px 9px;border-radius:99px;background:var(--mc,#ffd05e);color:#13112a;margin-right:8px;font-weight:900}
+#obj .og{color:#fff}
+#obj .ob{position:relative;height:10px;margin-top:6px;border-radius:5px;background:#ffffff1f;border:1px solid #ffffff2a}
+#obj .ob i{position:absolute;top:-3px;width:6px;height:14px;border-radius:3px;transform:translateX(-50%)}
+#obj .ob i.me{width:10px;height:18px;top:-5px;background:#ffc928;box-shadow:0 0 10px #ffc928}
+#obj .ob b{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:linear-gradient(90deg,#29d8ff,#9fffb0)}
+#obj.low .ob b{background:#ff6b6b;animation:glow .35s infinite alternate}
+#obj .os{margin-top:4px;font-size:11px;letter-spacing:.1em}
+#obj .os span{margin:0 6px}#obj .os .got{color:var(--gold)}
+#trick{position:absolute;left:50%;top:27%;transform:translateX(-50%);text-align:center;opacity:0;white-space:nowrap}
+#trick.on{animation:trick 1.6s cubic-bezier(.2,.9,.2,1) forwards}
+#trick .tn{font:400 clamp(38px,6.4vw,70px)/1 var(--disp);color:var(--tc);text-shadow:0 4px 0 #1a0f3a,0 0 26px var(--tc)}
+#trick.big .tn{font-size:clamp(46px,8vw,92px)}
+#trick .tp{font:400 26px var(--disp);color:#fff;margin-top:2px}
+#trick .tc span{display:inline-block;margin:6px 4px 0;padding:3px 10px;border-radius:99px;background:#0a1430cc;border:1px solid var(--tc);font:800 13px system-ui,sans-serif;letter-spacing:.08em;color:#fff}
+#trick .tag{display:inline-block;font:900 11px system-ui,sans-serif;letter-spacing:.3em;color:#13112a;background:var(--tc);padding:2px 10px;border-radius:4px;margin-bottom:6px}
+@keyframes trick{0%{opacity:0;transform:translate(-50%,16px) scale(.7) rotate(-4deg)}14%{opacity:1;transform:translate(-50%,0) scale(1.1) rotate(1deg)}24%{transform:translate(-50%,0) scale(1) rotate(0)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-18px)}}
+#course{position:absolute;left:50%;top:64%;transform:translateX(-50%);opacity:0;white-space:nowrap;font:400 26px var(--disp);color:var(--cc);text-shadow:0 2px 8px #000}
+#course small{font:800 10px system-ui,sans-serif;letter-spacing:.3em;color:var(--quiet);vertical-align:middle;margin-right:8px;border:1px solid #ffffff44;padding:2px 6px;border-radius:3px}
+#course.on{animation:pop 1.3s ease-out forwards}
+#trickline{position:absolute;left:50%;top:38%;transform:translateX(-50%);font:400 30px var(--disp);color:#fff;letter-spacing:.06em;text-shadow:0 0 14px #ff9bd4,0 2px 6px #000}
+#fork .lk{display:block;font:800 10px system-ui,sans-serif;letter-spacing:.3em;color:#fff;margin-top:2px}
+#fork.locked .arrow:not(.sel){opacity:.25}
+.pv-fork .lk{margin-left:.5em;font-size:.7em;color:#fff}
+.pv-fork.locked .arrow:not(.sel){opacity:.2}
+#recap{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 30%,#2a145acc,#050a1ef2 70%);z-index:40;opacity:0;transition:opacity .35s}
+#recap.on{opacity:1}
+#recap .rc{width:min(980px,94vw);max-height:92vh;overflow:auto;padding:26px 30px;border-radius:26px;background:linear-gradient(160deg,#1b1450f2,#0a1430f2);border:2px solid #ffffff22;box-shadow:0 0 0 6px #ffffff08,0 30px 80px #000c,inset 0 1px 0 #ffffff30}
+#recap h2{margin:0;font:400 clamp(40px,6vw,72px)/1 var(--disp);color:var(--gold);text-shadow:0 5px 0 var(--c,#ff7a3d)}
+#recap .sub{color:var(--quiet);font-weight:700;letter-spacing:.12em;font-size:13px;margin:6px 0 16px}
+#recap .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+#recap .card{background:#ffffff0d;border:1px solid #ffffff1c;border-radius:16px;padding:12px 14px}
+#recap .card h4{margin:0 0 6px;font:900 11px system-ui,sans-serif;letter-spacing:.28em;color:var(--quiet)}
+#recap .card .v{font:400 30px/1.05 var(--disp);color:#fff}
+#recap .card .l{font-size:13px;color:#d7e4f5;margin-top:4px;line-height:1.45}
+#recap .bars{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:14px 0 4px;background:#ffffff14}
+#recap .bars i{display:block;height:100%}
+#recap .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#d7e4f5}
+#recap .legend b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#recap .medals{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#recap .medal{padding:8px 14px;border-radius:14px;border:2px solid #ffffff22;font-weight:800;font-size:14px;color:#ffffff70}
+#recap .medal.got{color:#13112a;background:var(--gold);border-color:var(--gold)}
+#recap .medal.new{animation:glow .5s infinite alternate}
+#recap .tour{margin-top:12px;font-weight:700;color:#d7e4f5;font-size:14px}
+#recap .acts{display:flex;gap:12px;margin-top:18px;flex-wrap:wrap}
+#recap .acts button{min-width:180px}#recap .acts button.ghost{background:#ffffff14;color:#fff;box-shadow:none;border:2px solid #ffffff33}
+#recap .ps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+#recap .pc{border-radius:16px;padding:12px 14px;background:#ffffff0d;border:2px solid var(--pc)}
+#recap .pc.win{box-shadow:0 0 24px var(--pc)}
+#recap .pc h3{margin:0;font:400 28px var(--disp);color:var(--pc)}
 </style>
 </head>
 <body>
@@ -258,6 +328,10 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
   <div id="level-card"></div>
   <div id="results"></div>
   <div id="pop"></div>
+  <div id="obj"></div>
+  <div id="trick"></div>
+  <div id="course"></div>
+  <div id="trickline"></div>
   <div id="draft" hidden>SLIPSTREAM</div>
   <div id="bl"><div id="hype"><small>HYPE <span class="rk">READY · <span data-act="hype"></span></span></small><div id="hypebar"><div id="hypefill"></div></div></div><div id="meters"><div id="ammo" title="Water cannon"></div><small class="mk"><span data-act="cannon"></span></small><div id="slowm"><small>SLO-MO <span data-act="slow"></span></small><div id="slowbar"><div id="slowfill"></div></div></div></div></div>
   <div id="slowfx"></div>
@@ -271,9 +345,9 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
   <div class="panel">
     <div class="logo">SPACE<b>SLIDES</b></div>
     <p class="tag">Every direction is downhill.</p>
-    <button class="big" id="play">Race ▶</button>
-    <button class="big alt" id="endless">Endless ∞</button>
-    <button class="big party" id="party-open">Party · 2–4 players</button>
+    <button class="big" id="play">Race ▶<small class="mg">5-park tour · win heats, earn medals</small></button>
+    <button class="big alt" id="endless">Endless ∞<small class="mg">Keep your flow alive · beat your best</small></button>
+    <button class="big party" id="party-open">Party · 2–4 players<small class="mg">Split screen · most points wins each round</small></button>
     <button class="big vr-btn" hidden>Ride in VR</button>
     <div class="label">Or start at a level</div>
     <div class="row" id="level-pick"></div>
@@ -288,19 +362,24 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
     <h2>Party</h2>
     <p class="dim">Split screen for 2 to 4 riders. One pad each, and the keyboard can be a player too.</p>
     <div id="party-slots"></div>
-    <div class="plevel"><button id="party-prev" aria-label="Previous level">◀</button><div id="party-level"></div><button id="party-next" aria-label="Next level">▶</button></div>
+    <div class="pcourse"><canvas id="party-map" width="300" height="150"></canvas><div class="pinfo"><div class="plevel"><button id="party-prev" aria-label="Previous level">◀</button><div id="party-level"></div><button id="party-next" aria-label="Next level">▶</button></div><p id="party-tag"></p><small id="party-facts"></small></div></div>
+    <p class="pgoal">🏁 Most points wins each round · tricks, soaks, high-fives and finish order all score</p>
     <button class="big" id="party-go" disabled>Need 2 players</button>
     <button class="link" id="party-back">Back</button>
   </div>
 </div>
+<div id="recap" hidden></div>
 <div id="pvroot" hidden><div id="ovlabel" hidden></div></div>
 <div id="splitfade"></div>
 
 <div id="help" class="overlay" hidden>
   <div class="panel help">
     <h2>How to play</h2>
+    <p><b>Race:</b> a 5-park tour. Win each heat against 3 rivals and earn 3 medals per park (Win, Stunts, Route) to raise your tour rank. <b>Endless:</b> keep your Flow meter alive as zones speed up. <b>Party:</b> 2 to 4 split screen, most points wins each round.</p>
     <p><b>Lean:</b> <span data-act="steer"></span>. Lean far enough and you roll right over the top.</p>
-    <p><b>Forks:</b> lean toward the slide you want. Its name lights up.</p>
+    <p><b>Forks:</b> push left or right to pick a branch. Each push moves one branch, and the pick locks in just before the split.</p>
+    <p><b>Tricks</b> (yours, gold TRICK cards): in the air steer to spin, hold tuck to front flip, hold brake to backflip, press cannon to grab. Land flips upright and on the beat. On the tube: roll over the top on purpose, chain rolls, hold a wall ride or a ceiling ride. Loops and corkscrews are the course (small COURSE tag).</p>
+    <p><b>Big launches:</b> listen for the swell, then steer through the 3 stunt hoops in the air.</p>
     <p><b>Tuck</b> for speed: <span data-act="tuck"></span>. <b>Brake:</b> <span data-act="brake"></span>.</p>
     <p><b>Hoops</b> give boost. Hit them on the beat for PERFECT.</p>
     <p><b>Spinners:</b> line up with the gap or you splash.</p>
@@ -332,7 +411,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 
 <div id="pause" class="overlay" hidden>
   <div class="panel pausep">
-    <div class="ph"><h2>PAUSED</h2><div id="pause-sub"></div></div>
+    <div class="ph"><h2>PAUSED</h2><div id="pause-sub"></div><div class="pgoalrow"><canvas id="pause-map" width="220" height="110"></canvas><div id="pause-goal"></div></div></div>
     <button class="big" id="resume">▶ Resume</button>
     <button class="big vr-btn" hidden>Ride in VR</button>
     <div class="grid2">

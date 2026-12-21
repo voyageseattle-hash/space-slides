@@ -186,3 +186,23 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 
 ## Studio loading logo (Forbidden Fruit Productions)
 `src/boot.html` is spliced in right after `<body>` by `build.mjs`, so the logo paints before the 3 MB bundle arrives. All SVG + CSS, no images: segmented ring, scaled purple apple with a flickering lightning crack and gold stitches, a snake that draws itself around the apple and flicks its tongue, gold Cinzel wordmark with a shine sweep, "PRODUCTIONS" with flourishes, and the tagline. The ring is the progress bar: `window.__boot.set(p)` from main.js (level built 0.7, rider model 0.92) and `__boot.ready()` after the first frame. Plays at least 3.4 s, tap or key skips once ready, 20 s failsafe. Portrait stacks the emblem above the wordmark.
+
+## v3.11 — playtest pass: tricks, mode purpose, recaps
+
+**Tricks vs course.** `src/tricks.js` owns player tricks. In the air: steer = spin, tuck = front flip, brake = backflip, cannon = grab; spin + flip = NOVA (front) / COMET (back); flips must land within ~65° of upright or they're SKETCHY; on-beat landing ×1.5. On the tube: barrel roll only counts if you steered that way (`S.steerAcc`), otherwise the course swept you over and it gets a `COURSE` tag; chained rolls (DOUBLE/TRIPLE/BARREL STORM), wall ride (|θ| 1.3–2.3 rad ≥ 1.5 s), ceiling ride (≥ 2.3 rad ≥ 0.6 s). Player tricks show a TRICK card (`hud.trick`), course events a small COURSE tag (`hud.course`). Rider pose: whole-group spin/flip pivoting 0.9 m above the seat; `player.userData.trick` / `trickT` for the visual thread's seated poses.
+
+**Forks.** Pick follows the stick, not the wall angle: first look picks by position, each push left/right steps one branch, last 45 m locked (`LOCKED` on the arrow). Rolls can no longer flip the choice.
+
+**Modes.** Race = 5-park tour; each park has 3 medals (🏆 win, ✦ stunt points ≥ 3000 + 1000·i, ★ 2 star slides or a secret) saved in `save.medals`; medal count → tour rank. Race button resumes at the first park not won. Endless = Flow meter drains (0.02 + 0.003·zone /s), refilled by tricks, hoops, gates, high-fives, zone clears; empty = run over. Party = most points per round wins; rounds chain; two riders can share a keyboard (WASD/Space join, Arrows/Enter join).
+
+**Objective strip + recap** (`src/recap.js`). Top-centre strip: mode, goal, progress bar with rival ticks (Race) or Flow bar (Endless), live medals. Recap screen after a park / run / round: route, stunts, skill, rivals, score breakdown by category (`addScore(n, cat)`), medals (NEW), tour rank. Stats live in `S.stats` (per rider in PKEYS).
+
+**Menus.** Party lobby: dimensional panel, ready/waiting slot states, course preview map (`src/preview.js`) with tagline and medals. Pause: course map with your position plus the mode goal.
+
+**Holo map.** Gold chevron for you, fork branches light up (selected burns white-gold), beat pulse on lines/ring.
+
+**Big launches.** `audio.swell(t)` fires ~2 s before liftoff with a COURSE callout; three optional stunt hoops ride the arc (`stuntHoops`/`checkHoops`), 300 each + 1000 for all three.
+
+**Camera.** Gentle roll is now the default (blend fades out going over the top); a choice in pause is kept (`rollChosen`).
+
+**Fixes.** HUD replayed finished CSS animations when shown again, which flashed the previous run's KNOCKED OFF/SPLASH and results; `hud.show()` now clears callouts. Slow-mo `wantSlow` is a boolean (fixed constant `slowOut` re-trigger).

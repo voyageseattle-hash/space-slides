@@ -5,6 +5,7 @@
 // ridden slides glow, unridden ones in visited levels are faint, secrets stay
 // hidden until found, and unvisited levels are locked "?" orbs.
 import * as THREE from 'three';
+import { BEAT } from './music.js';
 
 const KIND = { flow: [0.35, 0.92, 1.0], rush: [1.0, 0.55, 0.3], secret: [1.0, 0.45, 0.85] };
 const PARK_R = 1500;           // radius of the ring the 5 levels sit on (map space)
@@ -32,19 +33,20 @@ function labelSprite(text, color) {
 
 const LINE_VS = /* glsl */`
   attribute vec3 aColor; attribute float aState; attribute float aEdge;
-  uniform mat4 uContent; uniform float uPt; uniform float uCur;
-  varying vec3 vColor; varying float vState; varying vec3 vLocal; varying float vCur;
+  uniform mat4 uContent; uniform float uPt; uniform float uCur; uniform vec3 uOpts; uniform float uSel;
+  varying vec3 vColor; varying float vState; varying vec3 vLocal; varying float vCur; varying float vOpt;
   void main(){
     vColor = aColor; vState = aState; vCur = abs(aEdge - uCur) < 0.5 ? 1. : 0.;
+    vOpt = abs(aEdge - uSel) < 0.5 ? 2. : (abs(aEdge - uOpts.x) < 0.5 || abs(aEdge - uOpts.y) < 0.5 || abs(aEdge - uOpts.z) < 0.5) ? 1. : 0.;
     vec4 l = uContent * vec4(position, 1.); vLocal = l.xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-    gl_PointSize = uPt * (vCur > .5 ? 2. : 1.);
+    gl_PointSize = uPt * (vCur > .5 || vOpt > 1.5 ? 2. : 1.);
   }`;
 const LINE_FS = /* glsl */`
-  uniform float uTime, uOpen;
-  varying vec3 vColor; varying float vState; varying vec3 vLocal; varying float vCur;
+  uniform float uTime, uOpen, uBeat;
+  varying vec3 vColor; varying float vState; varying vec3 vLocal; varying float vCur; varying float vOpt;
   void main(){
-    if (vState < 0.5) discard;
+    if (vState < 0.5 && vOpt < 0.5) discard;
     float r = length(vLocal);
     if (r > 0.97) discard;
     float edge = smoothstep(0.97, 0.75, r);
@@ -52,7 +54,10 @@ const LINE_FS = /* glsl */`
     float scan = 0.82 + 0.18 * sin(gl_FragCoord.y * 1.4 - uTime * 14.);
     vec3 c = vColor;
     if (vCur > 0.5) { c = mix(c, vec3(1.), 0.55); a = 1.; c *= 1.6 + 0.6 * sin(uTime * 8.); }
-    gl_FragColor = vec4(c * a * scan * edge * GAIN, 1.);
+    // upcoming fork: every branch lights up, the one you're steering for burns white-gold
+    if (vOpt > 1.5) { c = mix(c, vec3(1., .85, .4), 0.6); a = 1.; c *= 2.2 + 0.8 * sin(uTime * 12.); }
+    else if (vOpt > 0.5) { a = max(a, 0.7); c *= 1.1 + 0.4 * sin(uTime * 5.); }
+    gl_FragColor = vec4(c * a * scan * edge * GAIN * (1. + 0.45 * uBeat), 1.);
   }`;
 
 export class HoloMap {
@@ -70,7 +75,7 @@ export class HoloMap {
     this.content = new THREE.Group();       // park space -> globe space
     this.content.matrixAutoUpdate = false;
     this.globe.add(this.content);
-    this.uniforms = { uContent: { value: this.content.matrix }, uTime: { value: 0 }, uPt: { value: 2 }, uCur: { value: -1 }, uOpen: { value: 0 } };
+    this.uniforms = { uContent: { value: this.content.matrix }, uTime: { value: 0 }, uPt: { value: 2 }, uCur: { value: -1 }, uOpen: { value: 0 }, uOpts: { value: new THREE.Vector3(-9, -9, -9) }, uSel: { value: -9 }, uBeat: { value: 0 } };
 
     // shell: fresnel rim, lat/long grid and a scan sweep
     this.shell = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({
@@ -103,6 +108,18 @@ export class HoloMap {
     this.ring = ring;
 
     this.build();
+    // you: a gold chevron pointing the way you're riding, with a beat ring
+    {
+      const sh = new THREE.Shape(); sh.moveTo(0, 0.11); sh.lineTo(0.07, -0.06); sh.lineTo(0, -0.025); sh.lineTo(-0.07, -0.06); sh.closePath();
+      const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+      this.meMark = new THREE.Group();
+      this.meArrow = new THREE.Mesh(new THREE.ShapeGeometry(sh), mat(0xffd34a, 1));
+      this.meGlow = new THREE.Mesh(new THREE.ShapeGeometry(sh), mat(0xffffff, 0.5)); this.meGlow.scale.setScalar(1.45); this.meGlow.position.z = -0.001;
+      this.meRing = new THREE.Mesh(new THREE.RingGeometry(0.085, 0.1, 32), mat(0xffd34a, 0.8));
+      for (const o of [this.meGlow, this.meArrow, this.meRing]) { o.renderOrder = 1004; o.frustumCulled = false; this.meMark.add(o); }
+      this.meGlow.renderOrder = 1003;
+      this.globe.add(this.meMark);
+    }
     // markers: you (gold) and rivals
     this.markerGeo = new THREE.BufferGeometry();
     this.markerGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(4 * 3), 3));
@@ -336,6 +353,31 @@ export class HoloMap {
     this.uniforms.uCur.value = S.edge.idx ?? -1;
     // point size in pixels, scaled with globe size on screen
     this.uniforms.uPt.value = this.vr ? 2.5 : Math.max(1.5, 2 + e * 1.5);
+
+    // upcoming fork + beat
+    const op = S.options || [];
+    this.uniforms.uOpts.value.set(op[0]?.edge.idx ?? -9, op[1]?.edge.idx ?? -9, op[2]?.edge.idx ?? -9);
+    this.uniforms.uSel.value = op.length ? (op[S.choice]?.edge.idx ?? -9) : -9;
+    const beat = BEAT.pulse || 0;
+    this.uniforms.uBeat.value = beat;
+    this.ring.material.opacity = 0.55 + 0.45 * beat;
+    this.ring.scale.setScalar(0.8 * (1 + 0.06 * beat));
+
+    // you: chevron in globe space, flat on the map, nose along your heading
+    {
+      const g = me.clone().applyMatrix4(m);
+      const ahead = new THREE.Vector3(fr.pos[k3] + fr.tan[k3] * 20, fr.pos[k3 + 1], fr.pos[k3 + 2] + fr.tan[k3 + 2] * 20).applyMatrix4(lv.X).applyMatrix4(m);
+      const d = ahead.sub(g); d.y = 0;
+      const inside = g.length() < 0.95;
+      this.meMark.visible = inside && !S.auto;
+      this.meMark.position.copy(g);
+      this.meMark.rotation.set(0, Math.atan2(-d.x, -d.z), 0);
+      this.meArrow.rotation.x = this.meGlow.rotation.x = -Math.PI * 0.3; this.meRing.rotation.x = -Math.PI / 2;
+      const sc = 1.7 * (1 - e * 0.6) * (1 + 0.2 * beat);
+      this.meMark.scale.setScalar(sc);
+      this.meRing.scale.setScalar(1 + 0.9 * beat);
+      this.meRing.material.opacity = 0.25 + 0.6 * beat;
+    }
 
     // markers
     const a = this.markerGeo.attributes.position.array;

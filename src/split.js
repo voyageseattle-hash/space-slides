@@ -50,6 +50,11 @@ export class PlayerHUD {
     if (edge.kind === 'entry') { s.textContent = ''; return; }
     s.style.color = KIND_COLORS[edge.kind]; s.textContent = edge.data.name;
   }
+  trick(t, shown) { this.pop(`${t.name}${shown ? ' +' + shown : ''}`, t.color || '#ffd05e'); }
+  course(text, color) { this.pop(text, color); }
+  live() {}
+  objective() {}
+  clearCallouts() {}
   pop(text, color = '#fff') {
     const p = this.q('.pv-pop'); p.textContent = text; p.style.color = color;
     p.classList.remove('on'); void p.offsetWidth; p.classList.add('on');
@@ -98,7 +103,7 @@ export class PlayerHUD {
     // fork arrows
     const fk = this.q('.pv-fork');
     if (S.options && !S.done) {
-      const key = S.options.map((o, i) => o.edge.data.id + (i === S.choice ? '*' : '')).join();
+      const key = S.options.map((o, i) => o.edge.data.id + (i === S.choice ? '*' : '')).join() + (S.forkLock ? 'L' : '');
       if (key !== this.forkKey) {
         this.forkKey = key;
         const n = S.options.length;
@@ -106,8 +111,9 @@ export class PlayerHUD {
           const pos = n === 2 ? (i === 0 ? 'l' : 'r') : (i === 0 ? 'l' : i === n - 1 ? 'r' : 'm');
           const arrow = pos === 'l' ? '◀' : pos === 'r' ? '▶' : '▲';
           const name = o.edge.kind === 'secret' ? '? ? ?' : o.edge.data.name;
-          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}</div>`;
+          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}${i === S.choice && S.forkLock ? '<b class="lk">LOCKED</b>' : ''}</div>`;
         }).join('');
+        fk.classList.toggle('locked', !!S.forkLock);
       }
       fk.hidden = false;
     } else { fk.hidden = true; this.forkKey = ''; }

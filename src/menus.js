@@ -3,6 +3,7 @@
 // Switch glyphs), drives the menus with a pad (focus ring, D-pad / stick
 // navigation, A to choose, B to go back) and owns the Controls screen
 // (remap pad buttons, vibration, sensitivity, touch steering style).
+import { TRICK_LIST } from './tricks.js';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDS, glyph, stickGlyph } from './pad.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,7 +63,7 @@ export class Menus {
 
   // ---------------------------------------------------------------- focus
   screen() {
-    for (const id of ['controls', 'help', 'credits', 'pause']) if (!$(id).hidden) return $(id);
+    for (const id of ['recap', 'controls', 'help', 'credits', 'pause']) if ($(id) && !$(id).hidden) return $(id);
     if (!$('title').hidden) return $('title');
     return null;
   }
@@ -175,6 +176,9 @@ export class Menus {
       h += '<h3>Keyboard</h3>';
       for (const a of ['steer', 'tuck', 'brake', 'cannon', 'slow', 'hype', 'map', 'camera', 'pause']) h += `<div class="ghost row2 static"><span>${ACTION_NAMES[a]}</span><b>${this.key(a)}</b></div>`;
     }
+    // every player trick, so it's clear what you do vs what the course does
+    h += '<h3>Tricks</h3><p class="dim">These are yours. Loops, corkscrews, spiral drops and waterfalls are the course: they show a small COURSE tag.</p>';
+    for (const [n, how] of TRICK_LIST) h += `<div class="ghost row2 static"><span>${n}</span><b style="font-weight:600;font-size:.85em">${how}</b></div>`;
     box.innerHTML = h;
     box.querySelectorAll('[data-bind]').forEach((el) => el.onclick = () => { this.capture = el.dataset.bind; this.render(); box.querySelector('.cap')?.focus(); });
     box.querySelectorAll('[data-cycle]').forEach((el) => el.onclick = async () => {

@@ -21,6 +21,9 @@ import { XRPlay } from './xr.js';
 import { endlessZone } from './endless.js';
 import { addRideFeatures, addCrossings } from './features.js';
 import { findFives } from './highfive.js';
+import { airBegin, airStep, airLand, grab, tubeStep, liveText, SPIN_RATE } from './tricks.js';
+import { drawCourse, courseFacts } from './preview.js';
+import { Recap, newStats, stuntTarget, medalCount, rankOf } from './recap.js';
 
 // ---------------------------------------------------------------- setup
 // All shaders here write display-referred colour directly, so colour
@@ -105,8 +108,14 @@ const save = Object.assign({ ridden: {}, best: {}, secrets: {}, stars: {}, wins:
   (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { return {}; } })());
 save.settings = Object.assign({ view: 'chase', comfort: false, roll: 'full', muted: false }, save.settings);
 save.wins = save.wins || {};
+// v3.11: gentle camera roll is the default (full roll spun the horizon on every
+// bank and corkscrew and made hoops/gates harder to read). A choice made in the
+// pause menu is kept.
+if (!save.settings.rollChosen) save.settings.roll = 'gentle';
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} };
 const holo = new HoloMap(park, save);
+const recap = new Recap();
+save.medals = save.medals || {};
 // ---------------------------------------------------------------- devices
 const pads = new Pads(save.settings);
 const touch = new TouchControls(save.settings, hud);
@@ -203,7 +212,8 @@ const S = {
 // globals, run the same code, and swap back. Everything level-wide stays in S.
 const PKEYS = ['edge', 's', 'v', 'boost', 'th', 'om', 'edgeTime', 'score', 'combo', 'comboT', 'hype', 'hypeOn', 'choice', 'options', 'q', 'qInit',
   'air', 'steer', 'usedPads', 'shake', 'spin', 'wasAir', 'place', 'draft', 'heat', 'prevEdge', 'autoPick', 'ff', 'freefall', 'ammo', 'ko', 'koT',
-  'koImmune', 'backT', 'backing', 'fiveHeld', 'faceTh', 'faceK', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh'];
+  'koImmune', 'backT', 'backing', 'fiveHeld', 'faceTh', 'faceK', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh',
+  'forkInit', 'forkDir', 'forkLock', 'swellEdge', 'tk', 'tt', 'flip', 'flipRes', 'spinRes', 'stats', 'flow', 'trickLive'];
 const players = [{ st: {}, mesh: player, rig, camera, hud, pad: null, kind: 'all' }];
 let cur = 0, split = 1;
 function swapTo(i) {
@@ -224,7 +234,7 @@ function freshRider(i, L) {
   return { edge: L.entry, s: 4 + i * 5, v: 30, boost: 0, th: [0, -0.7, 0.7, 0][i], om: 0, edgeTime: 0, score: players[i]?.st.score || 0, combo: 1, comboT: 0,
     hype: 0, hypeOn: 0, choice: 0, options: null, q: new THREE.Quaternion(), qInit: false, air: false, steer: 0, usedPads: new Set(), shake: 0, spin: 0,
     wasAir: false, place: 4, draft: 0, heat: 0, prevEdge: null, autoPick: null, ff: null, freefall: null, ammo: 3, ko: 0, koT: 0, koImmune: 0, backT: 2.5,
-    backing: false, wobA: 0, slowM: 1, done: false, finishT: 0, lastBump: -9, headX0: null, _hypeReady: false, camClamp: 0, time: 0, mesh: players[i].mesh };
+    backing: false, wobA: 0, slowM: 1, stats: newStats(), flow: 1, tk: null, tt: null, done: false, finishT: 0, lastBump: -9, headX0: null, _hypeReady: false, camClamp: 0, time: 0, mesh: players[i].mesh };
 }
 S.mesh = player;
 
@@ -235,6 +245,7 @@ function enterLevel(id) {
   S.level = L;
   ENV.value = L.skyTex;
   dust.material.uniforms.uColor.value.set(L.pal.alt);
+  if (S.ff?.hoops) clearHoops(S.ff);
   S.edge = L.entry; S.s = 0; S.th = 0; S.om = 0; S.qInit = false; S.ff = null; S.freefall = null;
   S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0; fiveRec.clear();
   L.edges.forEach((e) => resetEdgeBubbles(L, e));
@@ -247,6 +258,7 @@ function enterLevel(id) {
     S.th = 0; S.s = 4; S.ammo = 3; S.slowM = 1;
     if (players[0].hud.buildMinimap && players[0].hud !== mainHud) players[0].hud.buildMinimap(L);
     S.partyEnd = null;
+    if (!S.auto) setTimeout(() => players.forEach((p) => p.hud.pop(S.zone ? 'ENDLESS PARTY · MOST POINTS WINS' : `ROUND ${(S.round || 0) + 1} · MOST POINTS WINS`, '#ffd05e')), 2600);
   } else rivals.forEach((r) => { r.off = false; });
   if (isZone(id)) {
     // endless: free the zone before last, preload the next zone's track
@@ -256,6 +268,7 @@ function enterLevel(id) {
     if (!S.auto) { hud.levelCard(L.data); music.play(`l${L.data.id}`); music.preload([`l${(k % 5) + 1}`]); }
   } else {
     S.zone = 0; holo.setZone(null);
+    S.stats = newStats(); S.tt = null; S.tk = null;
     if (!S.auto) { save.visited = save.visited || {}; save.visited[id] = true; persist(); holo.refresh(); }
     if (!S.auto) { hud.levelCard(L.data); music.play(`l${id}`); const nx = L.data.nodes.filter((n) => n.to).map((n) => `l${n.to}`); music.preload(nx); }
   }
@@ -263,38 +276,66 @@ function enterLevel(id) {
 }
 
 function startEdge(edge) {
-  S.edge = edge; S.edgeTime = 0; S.options = null; S.usedPads.clear();
+  S.edge = edge; S.edgeTime = 0; S.options = null; S.usedPads.clear(); S.forkInit = false; S.forkLock = false;
   resetEdgeBubbles(S.level, edge);
   for (const e of S.level.edges) for (const m of e.mats) { m.uniforms.uHi.value = 0; m.uniforms.uDim.value = 0; }
   const key = `${S.level.data.id}-${edge.data.id}`;
   if (edge.kind === 'secret' && !save.secrets[key] && !S.auto && !S.zone) {
     save.secrets[key] = true; persist();
-    hud.pop('SECRET FOUND', '#ff6fd0'); addScore(500);
+    courseTag('SECRET FOUND', '#ff6fd0', true); addScore(500, 'route'); stat('secrets');
     audio.star();
   }
   if (!S.auto) hud.slideName(edge);
 }
 
 function finishEdge(edge) {
-  if (edge.kind === 'entry' || S.auto || S.zone) return;
+  if (edge.kind === 'entry' || S.auto) return;
+  if (S.zone) { stat('slides'); S.stats?.route.push({ name: edge.data.name, kind: edge.kind, star: false }); return; }
   const key = `${S.level.data.id}-${edge.data.id}`;
   const t = S.edgeTime, target = edge.data.seconds;
   save.ridden[key] = true;
   if (save.best[key] == null || t < save.best[key]) save.best[key] = t;
-  if (t <= target) { save.stars[key] = true; addScore(250); hud.pop(`★ ${t.toFixed(1)}s`, '#ffd05e'); audio.star(); }
+  stat('slides'); S.stats?.route.push({ name: edge.data.name, kind: edge.kind, star: t <= target });
+  if (t <= target) { save.stars[key] = true; addScore(250, 'route'); stat('stars'); hud.pop(`★ ${t.toFixed(1)}s`, '#ffd05e'); audio.star(); }
   persist(); holo.refresh();
 }
 
 // ---------------------------------------------------------------- scoring
-function addScore(n) { S.score += Math.round(n * Math.floor(S.combo)); }
+function addScore(n, cat = 'skill') {
+  const v = Math.round(n * Math.floor(S.combo));
+  S.score += v;
+  if (S.stats) S.stats.pts[cat] = (S.stats.pts[cat] || 0) + v;
+}
 function bumpCombo(n, hype) {
   S.combo = Math.min(8, S.combo + n); S.comboT = 0;
   S.hype = Math.min(1, S.hype + hype);
   if (S.hype >= 1 && !S._hypeReady) { S._hypeReady = true; hud.pop('HYPE READY', '#ff9bd4'); }
 }
+// ---------------------------------------------------------------- tricks
+function scoreTrick(t) {
+  const st = S.stats;
+  if (t.pts) {
+    addScore(t.pts, 'trick'); bumpCombo(t.big ? 1.5 : 0.8, t.big ? 0.25 : 0.12);
+    if (st) { st.tricks++; if (!st.best || t.pts > st.best.pts) st.best = { name: t.name, pts: Math.round(t.pts * Math.floor(S.combo)) }; st.names[t.name] = (st.names[t.name] || 0) + 1; }
+    S.flow = Math.min(1, (S.flow ?? 1) + Math.min(0.3, t.pts / 2200));
+  }
+  hud.trick(t, Math.round(t.pts * Math.floor(S.combo)));
+  if (t.sketchy && !t.pts) { S.wobA = 0.5; S.combo = 1; audio.crash?.(); return; }
+  if (audio.trick) audio.trick(t.big ? (t.pts >= 1500 ? 2 : 1) : 0); else audio.star();
+  burst(t.big ? PARTY : [t.color, '#ffffff'], t.big ? 180 : 90, t.big ? 15 : 11);
+  if (t.big) { flash = 0.2; celebrate(2); rumble(0.6, 0.6, 220); } else rumble(0.25, 0.4, 90);
+}
+function landTrick() {
+  const t = airLand(S, S.spin, music.beatError());
+  S.spin = 0;
+  if (t) scoreTrick(t);
+}
+function courseTag(text, color, big) { hud.course(text, color, big); }
+function stat(k, n = 1) { if (S.stats) S.stats[k] = (S.stats[k] || 0) + n; }
+
 function crash() {
-  if (S.hypeOn > 0) { hud.pop('SMASH!', '#ff9bd4'); addScore(150); return; }
-  S.v *= 0.55; S.boost = 0; S.combo = 1; S.shake = 0.5;
+  if (S.hypeOn > 0) { hud.pop('SMASH!', '#ff9bd4'); addScore(150, 'skill'); return; }
+  S.v *= 0.55; S.boost = 0; S.combo = 1; S.shake = 0.5; stat('crashes'); S.flow = Math.max(0, (S.flow ?? 1) - 0.15);
   hud.pop('SPLASH!', '#ff6b6b'); hud.flash('#ff4d6d'); audio.crash();
   burst(['#bff6ff', '#ffffff', '#7fd8ff'], 200, 14);
 }
@@ -337,9 +378,16 @@ const progress = (r) => (r.done ? -1e6 + r.time : (r.edge.path.len - r.s) + (S.l
 
 const MOVE_CALL = { loop: ['LOOP THE LOOP!', '#ffd05e', 150], corkscrew: ['CORKSCREW!', '#7ff6ff', 100], spiral: ['SPIRAL DROP!', '#ff9bd4', 150], drop: ['WATERFALL DROP!', '#9fffb0', 100] };
 function step(dt, inp) {
+  // recap on screen: coast to a stop past the exit
+  if (S.recap) { S.v *= Math.exp(-dt * 1.5); S.boost = 0; S.s += S.v * dt; return; }
   const L = S.level, e = S.edge, path = e.path;
   const pace = e.kind === 'entry' ? 34 : path.len / e.data.seconds;
   S.air = !!(e.air && S.s > e.air[0] && S.s < e.air[1]);
+  // big launch telegraph: a musical swell that peaks at liftoff
+  if (!S.auto && e.air && LAUNCH.has(e.data.name) && S.swellEdge !== e && S.s < e.air[0]) {
+    const tt = (e.air[0] - S.s) / Math.max(10, S.v + S.boost);
+    if (tt < 2.2) { S.swellEdge = e; audio.swell?.(tt); courseTag('BIG LAUNCH! STEER THROUGH THE HOOPS', '#7ff6ff', true); }
+  }
   if (S.air && !S.ff && LAUNCH.has(e.data.name) && S.s - e.air[0] < 20) startFreefall(e);
   if (S.ff) { stepFreefall(dt, inp); return; }
   // knocked off your tube: no control for a moment while you scramble back on
@@ -359,6 +407,12 @@ function step(dt, inp) {
   const sPrev = S.s;
   S.s += vel * dt;
   if (S.s < 0) { S.s = 0; S.v = Math.max(0, S.v); }
+  // endless: the flow meter drains a little faster every zone
+  if (S.zone && split === 1 && !S.auto) {
+    S.runDist = (S.runDist || 0) + Math.max(0, vel * dt);
+    S.flow = (S.flow ?? 1) - dt * (0.02 + 0.003 * Math.min(10, S.zone));
+    if (S.flow <= 0) { S.flow = 0; endlessOver('FLOW RAN OUT'); }
+  }
   S.edgeTime += dt; if (split === 1) S.levelTime += dt;
   S.comboT += dt;
   if (S.comboT > 3.5) S.combo = Math.max(1, S.combo - dt * 1.5);
@@ -367,19 +421,30 @@ function step(dt, inp) {
   if (!S.air) {
     lateral(S, vel, inp.steer, dt);
     facePull(S, dt);
-    // over the top of the tube = barrel roll
+    // over the top of the tube. It's only your barrel roll if you steered
+    // that way: banked turns, corkscrews and bumps can also sweep you over
+    // (that's the course, so it gets a quiet course tag and no trick points)
+    S.steerAcc = (S.steerAcc || 0) * Math.exp(-dt / 1.2) + inp.steer * dt;
+    let rolled = false;
     if (Math.abs(S.th) > Math.PI) {
+      const dir = Math.sign(S.th);
       S.th = wrap(S.th);
-      if (!S.auto) { addScore(200); bumpCombo(1, 0.2); hud.pop('BARREL ROLL', '#7ff6ff'); audio.star(); burst(PARTY, 120, 12); }
+      if (!S.auto) {
+        if (S.steerAcc * dir > 0.3) rolled = true;
+        else courseTag('SWEPT OVER', '#bff6ff');
+      }
     }
     if (S.wasAir) {
-      const spins = Math.floor(Math.abs(S.spin) / Math.PI + 0.25);
-      if (spins > 0 && !S.auto) { addScore(150 * spins); bumpCombo(spins * 0.5, 0.1 * spins); hud.pop(`${spins * 180}° SPIN`, '#ffd05e'); }
-      S.spin = 0;
+      if (!S.auto) landTrick(); else { S.tk = null; S.spin = 0; }
+    } else if (!S.auto) {
+      const t = tubeStep(S, dt, rolled);
+      if (t) scoreTrick(t);
     }
   } else {
     S.om *= Math.exp(-dt * 2);
-    S.spin += inp.steer * dt * 7;
+    S.spin += inp.steer * dt * SPIN_RATE;
+    if (!S.wasAir) airBegin(S);
+    airStep(S, inp, dt);
   }
   S.wasAir = S.air;
 
@@ -391,7 +456,7 @@ function step(dt, inp) {
       if (d * R < 2.4) {
         b.taken = true; hideBubble(L, b.i);
         const onBeat = music.beatError() < 0.15;
-        addScore(onBeat ? 20 : 10); bumpCombo(onBeat ? 0.25 : 0.1, 0.025);
+        addScore(onBeat ? 20 : 10, 'skill'); stat('bubbles'); S.flow = Math.min(1, (S.flow ?? 1) + 0.005); bumpCombo(onBeat ? 0.25 : 0.1, 0.025);
         S.boost = Math.min(S.boost + 1.2, 18);
         audio.pickup(Math.floor(S.combo * 2));
         burst(['#ffe27a', '#fff6c8'], onBeat ? 16 : 8, 5);
@@ -407,7 +472,7 @@ function step(dt, inp) {
         h.taken = true; h.mesh.visible = false;
         const perfect = music.beatError() < 0.14;
         S.boost = Math.min(S.boost + (perfect ? 12 : 6), 26);
-        addScore(perfect ? 120 : 50); bumpCombo(perfect ? 1 : 0.5, perfect ? 0.15 : 0.08);
+        addScore(perfect ? 120 : 50, 'skill'); stat(perfect ? 'perfect' : 'hoops'); S.flow = Math.min(1, (S.flow ?? 1) + (perfect ? 0.14 : 0.08)); bumpCombo(perfect ? 1 : 0.5, perfect ? 0.15 : 0.08);
         hud.pop(perfect ? 'PERFECT!' : 'HOOP', perfect ? '#ffd05e' : '#7ff6ff');
         audio.pad();
         burst(perfect ? PARTY : ['#7ff6ff', '#ffffff'], perfect ? 130 : 60, perfect ? 13 : 9);
@@ -420,7 +485,7 @@ function step(dt, inp) {
       g.passed = true;
       const gapTh = g.th0 + g.w * S.t;
       if (Math.abs(wrap(gapTh - S.th)) > g.gap - 0.12) crash();
-      else { addScore(80); bumpCombo(0.5, 0.06); hud.pop('THREADED', '#9fffb0'); burst(['#9fffb0', '#ffffff'], 60, 10); }
+      else { addScore(80, 'skill'); stat('gates'); S.flow = Math.min(1, (S.flow ?? 1) + 0.05); bumpCombo(0.5, 0.06); hud.pop('THREADED', '#9fffb0'); burst(['#9fffb0', '#ffffff'], 60, 10); }
     }
     // rivals: drafting and bumps
     S.draft *= Math.exp(-dt * 1.5);
@@ -435,7 +500,7 @@ function step(dt, inp) {
       const sEnd = m.u1 * path.len;
       if (!(sPrev < sEnd && S.s >= sEnd) || m.name === 'jump') continue;
       const [txt, col, pts] = MOVE_CALL[m.name] || ['NICE', '#fff', 50];
-      addScore(pts); bumpCombo(0.35, 0.05); hud.pop(txt, col);
+      addScore(pts, 'course'); bumpCombo(0.35, 0.05); courseTag(txt, col);
     }
   }
 
@@ -444,8 +509,21 @@ function step(dt, inp) {
   if (S.options) {
     let idx;
     if (S.auto) { if (S.autoPick == null) S.autoPick = Math.floor(Math.random() * S.options.length); idx = S.autoPick; }
-    else idx = chooseIndex(S.options.length, S.th);
-    if (idx !== S.choice) { S.choice = idx; if (!S.auto) audio.choose(); }
+    else {
+      // fork intent comes from the stick, not from where you sit on the wall:
+      // barrel rolls wrap the tube angle and used to flip the pick mid-hold.
+      // First look picks by position; then each push left/right steps one
+      // branch (holding keeps it there), and the last 45 m are locked in.
+      const n = S.options.length, locked = S.s > path.len - 45;
+      if (!S.forkInit) { S.forkInit = true; S.forkDir = null; idx = chooseIndex(n, wrap(S.th)); }
+      else idx = S.choice;
+      const dir = inp.steer < -0.45 ? -1 : inp.steer > 0.45 ? 1 : 0;
+      if (S.forkDir == null) S.forkDir = dir;
+      else if (!locked && dir && dir !== S.forkDir) idx = Math.max(0, Math.min(n - 1, idx + dir));
+      S.forkDir = dir;
+      if (locked && !S.forkLock) { S.forkLock = true; audio.choose(); }
+    }
+    if (idx !== S.choice) { S.choice = Math.min(idx, S.options.length - 1); if (!S.auto) audio.choose(); }
     if (split === 1) S.options.forEach((o, i) => {
       for (const m of o.edge.mats) { m.uniforms.uHi.value = i === S.choice ? 1 : 0; m.uniforms.uDim.value = i === S.choice ? 0 : 1; }
       const g = o.edge.gate;
@@ -512,7 +590,7 @@ function bumpFX(A, B, J, nx) {
   if (k > 0.45) { audio.tone?.(70, 0.25, 'sine', 0.18 * k, 0.6); rumble(0.9 * k, 0.6, 220); }
   // you hit them from behind: reward it
   const hitter = (me === A ? nx > 0 : nx < 0);
-  if (hitter && k > 0.2) { const pts = Math.round(40 + 120 * k); addScore(pts); bumpCombo(0.25 + 0.25 * k, 0.04); hud.pop(k > 0.6 ? 'SLAM!' : 'BUMP!', '#ff9a5a'); }
+  if (hitter && k > 0.2) { const pts = Math.round(40 + 120 * k); addScore(pts, 'rivals'); stat('bumps'); bumpCombo(0.25 + 0.25 * k, 0.04); hud.pop(k > 0.6 ? 'SLAM!' : 'BUMP!', '#ff9a5a'); }
   else if (k > 0.5) hud.pop('OOF!', '#bff6ff');
 }
 const _npcP = new THREE.Vector3();
@@ -607,7 +685,7 @@ function fiveStep(inp, dt) {
 }
 function highFive(z, c, perfect) {
   const pts = (perfect ? 700 : 400) + (z.flip ? 200 : 0);
-  addScore(pts); bumpCombo(1, 0.3);
+  addScore(pts, 'rivals'); stat('fives'); S.flow = Math.min(1, (S.flow ?? 1) + 0.2); bumpCombo(1, 0.3);
   S.hype = Math.min(1, S.hype + 0.3); S.boost = Math.min(S.boost + 10, 26);
   if (S.hype >= 1 && !S._hypeReady) { S._hypeReady = true; }
   hud.pop(perfect ? 'PERFECT HIGH FIVE!' : z.flip ? 'UPSIDE-DOWN HIGH FIVE!' : 'HIGH FIVE!', '#ffd05e');
@@ -644,6 +722,8 @@ const shots = [];
 const AMMO_MAX = 3, AMMO_REFILL = 4;
 function fireCannon(owner) {
   const isP = owner === S;
+  // in the air the cannon button is a grab instead
+  if (isP && (S.air || S.ff) && S.tk) { if (!S.auto && grab(S)) { audio.pad(); rumble(0.2, 0.3, 80); } return; }
   if (isP) { if ((S.ammo ?? AMMO_MAX) < 1 || S.ko > 0 || S.air || S.ff) return; S.ammo = (S.ammo ?? AMMO_MAX) - 1; }
   const e = owner.edge, v0 = isP ? S.v + S.boost + S.draft : owner.v;
   // humans are tracked by player index (S is swapped between players)
@@ -690,6 +770,7 @@ function knockOff(t, sh) {
   t.ko = 1.4; t.koT = 0;
   if (isP) {
     S.koImmune = 3; S.v *= 0.45; S.boost = 0; S.combo = 1; S.shake = 0.7;
+    stat('knocked'); S.flow = Math.max(0, (S.flow ?? 1) - 0.1);
     hud.pop('KNOCKED OFF!', '#7fd8ff'); hud.flash('#59eafa'); audio.splashHit(); rumble(1, 0.9, 420);
     burst(['#bff6ff', '#ffffff', '#7fd8ff'], 220, 16);
   } else {
@@ -699,10 +780,10 @@ function knockOff(t, sh) {
       audio.splashHit();
       for (let k = 0; k < 90; k++) { _pv.set(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize().multiplyScalar(5 + Math.random() * 9); particles.emit(t.mesh.position, _pv, SPRAY, 0.2 + Math.random() * 0.3, 0.6, _pg.set(0, -14, 0)); }
     }
-    if (sh.hp >= 0 && players[sh.hp]) withPlayer(sh.hp, () => { addScore(300); bumpCombo(0.75, 0.12); hud.pop(`SOAKED ${t.name || ''}!`.replace(' !', '!'), '#7ff6ff'); rumble(0.3, 0.5, 120); });
+    if (sh.hp >= 0 && players[sh.hp]) withPlayer(sh.hp, () => { addScore(300, 'rivals'); stat('soaks'); bumpCombo(0.75, 0.12); hud.pop(`SOAKED ${t.name || ''}!`.replace(' !', '!'), '#7ff6ff'); rumble(0.3, 0.5, 120); });
   }
   // a human soaked by another human: the shooter scores too
-  if (isP && sh.hp >= 0 && sh.hp !== cur && players[sh.hp]) { const victim = cur + 1; withPlayer(sh.hp, () => { addScore(300); bumpCombo(0.75, 0.12); hud.pop(`SOAKED P${victim}!`, '#7ff6ff'); }); }
+  if (isP && sh.hp >= 0 && sh.hp !== cur && players[sh.hp]) { const victim = cur + 1; withPlayer(sh.hp, () => { addScore(300, 'rivals'); stat('soaks'); bumpCombo(0.75, 0.12); hud.pop(`SOAKED P${victim}!`, '#7ff6ff'); }); }
 }
 // rivals: take a shot at whoever is just ahead in their lane
 function rivalCannons(dt) {
@@ -827,7 +908,7 @@ function finishLevel(node) {
   if (S.zone) {
     if (!S.auto) {
       const place = 1 + rivals.filter((r) => r.done).length;
-      addScore(250 * S.zone + [0, 500, 250, 100, 0][place]);
+      addScore(250 * S.zone + [0, 500, 250, 100, 0][place], 'finish'); S.flow = Math.min(1, (S.flow ?? 1) + 0.25); stat('zones');
       if (S.score > (save.endlessBest || 0)) { save.endlessBest = S.score; save.endlessZone = S.zone + 1; persist(); }
       hud.pop(`ZONE ${S.zone + 1}`, '#7ff6ff');
     }
@@ -836,11 +917,58 @@ function finishLevel(node) {
   if (!S.auto) {
     const place = 1 + rivals.filter((r) => r.done).length;
     const bonus = [0, 1000, 500, 250, 0][place];
-    addScore(bonus);
+    addScore(bonus, 'finish');
     if (place === 1) { save.wins[S.level.data.id] = true; persist(); }
-    hud.results({ level: S.level.data, place, time: S.levelTime, bonus, next: park.levels.find((l) => l.id === node.to).name });
+    const next = park.levels.find((l) => l.id === node.to).name;
+    hud.results({ level: S.level.data, place, time: S.levelTime, bonus, next });
+    if (!renderer.xr.isPresenting) { raceRecap(place, node, next); return; }
   }
   startWarp(node.to);
+}
+
+// ---------------------------------------------------------------- objectives + recap
+function levelIndex() { return Math.max(0, park.levels.findIndex((l) => l.id === S.level.data.id)); }
+function liveMedals() {
+  const st = S.stats || newStats();
+  return { win: S.place === 1 && !!S.recap, stunt: (st.pts.trick || 0) >= stuntTarget(levelIndex()), route: st.stars >= 2 || st.secrets > 0 };
+}
+function raceRecap(place, node, next) {
+  const id = S.level.data.id, st = S.stats;
+  const was = { ...(save.medals[id] || {}) }, before = medalCount(save);
+  const stunt = st.pts.trick || 0, tgt = stuntTarget(levelIndex());
+  const got = { win: place === 1, stunt: stunt >= tgt, route: st.stars >= 2 || st.secrets > 0 };
+  save.medals[id] = { win: was.win || got.win, stunt: was.stunt || got.stunt, route: was.route || got.route };
+  persist();
+  const total = medalCount(save);
+  S.recap = { kind: 'race' };
+  const data = { level: S.level.data, place, time: S.levelTime, score: S.score, st, medals: got, was, stunt, stuntTarget: tgt,
+    medalsTotal: total, wins: Object.keys(save.wins).length, rank: rankOf(total), rankUp: rankOf(total) !== rankOf(before), next };
+  setTimeout(() => {
+    if (!S.recap || S.mode === 'title') return;
+    recap.race(data, [[`Next park: ${next} ▶`, () => { S.recap = null; startWarp(node.to); }], ['Title', () => $('quit').onclick()]]);
+  }, 1500);
+}
+function endlessOver(reason) {
+  if (S.recap) return;
+  S.recap = { kind: 'endless' };
+  const newBest = S.score > (save.endlessBest || 0);
+  if (newBest) { save.endlessBest = S.score; save.endlessZone = S.zone; persist(); }
+  hud.pop(reason, '#ff6b6b'); audio.crash?.();
+  const data = { reason, zone: S.zone, dist: S.runDist || 0, score: S.score, st: S.stats, newBest, best: save.endlessBest || 0 };
+  setTimeout(() => {
+    if (!S.recap || S.mode === 'title') return;
+    recap.endless(data, [['Ride again ▶', () => { $('quit').onclick(); $('endless').onclick(); }], ['Title', () => $('quit').onclick()]]);
+  }, 1300);
+}
+function objectiveInfo() {
+  if (S.auto || split > 1 || S.mode === 'title' || !S.level) return null;
+  if (S.zone) return { mode: 'endless', levelId: 'E', goal: 'KEEP YOUR FLOW ALIVE: TRICKS, HOOPS & GATES REFILL IT', zone: S.zone, best: save.endlessBest || 0, bestZone: save.endlessZone || 0 };
+  const L = S.level, total = L.entry.path.len + (L.exitDist[L.entry.to] ?? 0);
+  const f = (r) => r.done ? 1 : 1 - progress(r) / total;
+  const st = S.stats || newStats();
+  return { mode: 'race', levelId: L.data.id, goal: 'WIN THE HEAT: BEAT 3 RIVALS TO THE EXIT', me: f({ edge: S.edge, s: S.s, done: false }),
+    rivals: rivals.filter((r) => !r.off && r.edge).map((r) => [f(r), '#' + r.color.toString(16).padStart(6, '0')]),
+    medals: liveMedals(), stunt: st.pts.trick || 0, stuntTarget: stuntTarget(levelIndex()), route: st.secrets ? 'SECRET ✓' : `${st.stars}/2★` };
 }
 
 // split screen: each human finishes on their own; the warp waits for everyone
@@ -851,7 +979,7 @@ function partyFinish(node) {
   S.done = true; S.time = S.levelTime; S.place = place; S.v = 0; S.boost = 0; S.options = null;
   player.visible = false;
   const bonus = S.zone ? 250 * S.zone + [0, 500, 250, 100, 0, 0, 0, 0][place] : [0, 1000, 500, 250, 100, 0, 0, 0][place];
-  addScore(bonus);
+  addScore(bonus, 'finish');
   if (place === 1 && !S.zone) { save.wins[S.level.data.id] = true; persist(); }
   hud.results({ place, time: S.levelTime, bonus });
   S.partyNext = node.to;
@@ -862,8 +990,15 @@ function partyCheck() {
   const hs = humans();
   if (hs.every((h) => h.done) || S.levelTime > S.partyEnd) {
     S.partyEnd = null;
-    if (S.zone) hud.pop(`ZONE ${S.zone + 1}`, '#7ff6ff');
-    startWarp(S.partyNext);
+    if (S.zone) { hud.pop(`ZONE ${S.zone + 1}`, '#7ff6ff'); startWarp(S.partyNext); return; }
+    // round recap: most points this round wins the round
+    const rp = (st) => Object.values(st?.pts || {}).reduce((a, v) => a + v, 0);
+    const ps = hs.map((h, i) => ({ i, st: h.stats || newStats(), round: rp(h.stats), total: h.score, place: h.place, color: P_COLORS[i] }));
+    const win = ps.reduce((a, p) => (p.round > a.round ? p : a), ps[0]);
+    S.round = (S.round || 0) + 1; S.roundWins = S.roundWins || [0, 0, 0, 0]; S.roundWins[win.i]++;
+    ps.forEach((p) => { p.wins = S.roundWins[p.i]; p.score = p.round; });
+    const next = S.partyNext, lvl = S.level.data.name;
+    recap.party({ round: S.round, level: lvl, players: ps }, [['Next course ▶', () => startWarp(next)], ['Title', () => $('quit').onclick()]]);
   }
 }
 function startWarp(to) { S.warp = { t: 0, to, switched: false }; audio.warp(); }
@@ -902,6 +1037,7 @@ function startFreefall(e) {
     hump: 30 + chord * 0.22, L: chord * 1.1,
   };
   S.freefall = { phase: 'burst', t: 0, u: 0, D };
+  if (!S.auto) S.ff.hoops = stuntHoops(S.ff);
   S.spin = 0; ffOwner = cur;
   { const f = S.ff; ffx.start(f, (u, out, tan) => ffPoint(f, u, out, tan), S.level.pal, S.v + S.boost); }
   if (!S.auto) {
@@ -911,6 +1047,40 @@ function startFreefall(e) {
   }
 }
 const _h = new THREE.Vector3(), _ht = new THREE.Vector3();
+// optional stunt-hoop route along a launch arc: steer through all three for a bonus
+const HOOP_U = [0.3, 0.52, 0.74];
+const hoopGeo = new THREE.TorusGeometry(3.4, 0.32, 8, 40);
+function stuntHoops(f) {
+  const side = Math.random() < 0.5 ? -1 : 1, lat = [11 * side, -11 * side, 0];
+  return HOOP_U.map((u, i) => {
+    const p = new THREE.Vector3(), tan = new THREE.Vector3();
+    ffPoint(f, u, p, tan);
+    const up = f.U0.clone().lerp(f.U1, u * u * (3 - 2 * u)); up.addScaledVector(tan, -up.dot(tan)).normalize();
+    const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+    p.addScaledVector(right, lat[i]).addScaledVector(up, -(R - 1.3)); // the rider rides the bottom of the arc
+    const m = new THREE.Mesh(hoopGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.7, 0.5), transparent: true, opacity: 0.95, depthWrite: false }));
+    m.position.copy(p); m.lookAt(p.clone().add(tan));
+    scene.add(m);
+    return { u, lat: lat[i], mesh: m, hit: false, done: false };
+  });
+}
+function checkHoops(f, u) {
+  for (const h of f.hoops) {
+    h.mesh.rotation.z += 0.02;
+    if (h.done || u < h.u) continue;
+    h.done = true;
+    const x = f.x * Math.sin(Math.PI * u);
+    if (Math.abs(x - h.lat) < 4.6) {
+      h.hit = true; h.mesh.material.color.setRGB(3, 3, 3); h.mesh.scale.setScalar(1.4);
+      addScore(300, 'course'); bumpCombo(0.5, 0.1); stat('hoops');
+      const n = f.hoops.filter((k) => k.hit).length;
+      courseTag(n === 3 ? 'HOOP RUN! ×3' : `STUNT HOOP ${n}/3`, '#ffd05e', n === 3);
+      if (n === 3) { addScore(1000, 'course'); celebrate(2); }
+      audio.pad(); burst(['#ffd05e', '#ffffff'], 60, 10);
+    } else h.mesh.material.opacity = 0.25;
+  }
+}
+function clearHoops(f) { for (const h of f.hoops) { scene.remove(h.mesh); h.mesh.material.dispose(); } f.hoops = null; }
 // cubic Hermite from launch to catch, lifted by a hump
 function ffPoint(f, u, out, tan) {
   const u2 = u * u, u3 = u2 * u;
@@ -937,13 +1107,17 @@ function stepFreefall(dt, inp) {
   f.xv += (inp.steer * 26 - f.xv) * Math.min(1, dt * 3);
   f.x = (f.x + f.xv * dt) * (1 - u * u * 0.08);
   S.spin += inp.steer * dt * 5;
+  if (!S.tk) airBegin(S);
+  airStep(S, inp, dt);
   S.om *= Math.exp(-dt * 2); S.th *= Math.exp(-dt * 1.5);
+  if (f.hoops) checkHoops(f, u);
   S.freefall.t = f.t; S.freefall.u = u;
   S.freefall.phase = f.t < 0.45 ? 'burst' : 'fall';
   if (u >= 1) endFreefall();
 }
 function endFreefall() {
   const f = S.ff; S.ff = null;
+  if (f.hoops) clearHoops(f);
   S.s = f.s1 + 0.5; S.th = 0; S.om = 0;
   S.freefall = { phase: 'catch', t: 0, u: 1, D: f.D };
   ffx.catch(f);
@@ -955,9 +1129,9 @@ function endFreefall() {
   if (S.auto) return;
   music.freefall(false); audio.catch();
   S.heat = Math.max(S.heat || 0, 0.65);
-  const spins = Math.floor(Math.abs(S.spin) / Math.PI + 0.25); S.spin = 0;
-  addScore(500 + 150 * spins); bumpCombo(2 + spins * 0.5, 0.35);
-  hud.pop(spins ? `CAUGHT IT! ${spins * 180}°` : 'CAUGHT IT!', '#ffd05e');
+  addScore(500, 'course'); bumpCombo(2, 0.35);
+  courseTag('CAUGHT IT!', '#ffd05e', true);
+  landTrick();
   burst(PARTY, 260, 20); flash = 0.35; S.shake = 0.8; celebrate(4);
 }
 
@@ -984,7 +1158,19 @@ function poseRider(dt) {
   const pos = tmp.copy(fr.pos).add(off);
   player.position.copy(pos);
   player.quaternion.copy(qT);
-  if (S.spin) player.rotateY(S.spin);
+  // tricks: spin about the seat, flips about the rider's middle, a grab
+  // tucks forward. Leftover rotation after landing settles instead of snapping.
+  if (!S.tk) {
+    if (S.spinRes) { S.spinRes *= Math.exp(-dt * 10); if (Math.abs(S.spinRes) < 0.01) S.spinRes = 0; }
+    if (S.flipRes) { S.flipRes *= Math.exp(-dt * 10); if (Math.abs(S.flipRes) < 0.01) S.flipRes = 0; }
+  }
+  const yaw = S.tk ? S.spin : S.spinRes || 0, pitch = S.tk ? S.tk.flip : S.flipRes || 0;
+  const gk = S.tk ? Math.min(1, S.tk.grabT / 0.25, 1) : 0;
+  if (yaw) player.rotateY(yaw);
+  if (pitch || gk) { player.translateY(0.9); player.rotateX(-pitch - 0.45 * gk); player.translateY(-0.9); }
+  const ud = player.userData;
+  ud.trick = S.tk ? (gk > 0 ? 'grab' : Math.abs(S.tk.flip) > 0.3 ? 'flip' : Math.abs(S.spin) > 0.3 ? 'spin' : 'air') : null;
+  ud.trickT = S.tk ? S.tk.t : 0;
   if (S.wobA > 0.01) { player.rotateZ(S.wobA * Math.sin(S.t * 22)); S.wobA *= Math.exp(-dt * 4); }
   koPose(S, player, dt);
   const body = player.userData.body;
@@ -994,13 +1180,15 @@ function poseRider(dt) {
   const prev = S.q.clone();
   S.q.slerp(qT, 1 - Math.exp(-dt * 9));
   let qCam = S.q;
-  if (save.settings.roll === 'gentle' && rUp.y > -0.1) {
+  // blend out smoothly as you go over the top, so there's no snap at the switch
+  const gW = 0.65 * Math.min(1, Math.max(0, (rUp.y + 0.1) / 0.45));
+  if (save.settings.roll === 'gentle' && gW > 0) {
     const fwd = fr.tan, wu = new THREE.Vector3(0, 1, 0).addScaledVector(fwd, -fwd.y);
     if (wu.lengthSq() > 0.05) {
       wu.normalize();
       const rr = new THREE.Vector3().crossVectors(fwd, wu).normalize();
       qL.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rr, wu, negT));
-      qCam = S.q.clone().slerp(qL, 0.65);
+      qCam = S.q.clone().slerp(qL, gW);
     }
   }
   const turnRate = prev.angleTo(S.q) / Math.max(dt, 1e-3);
@@ -1130,7 +1318,8 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 function refreshMenus() {
   const ridden = Object.keys(save.ridden).length, stars = Object.keys(save.stars).length;
   const eb = save.endlessBest ? ` · endless best ${save.endlessBest.toLocaleString()} (zone ${save.endlessZone})` : '';
-  document.querySelectorAll('.stats').forEach((el) => { el.textContent = ridden ? `${ridden} of 45 slides ridden · ${stars} ★${eb}` : eb.slice(3); });
+  const md = medalCount(save), tour = md ? `Tour rank ${rankOf(md)} · ${md}/15 medals · ` : '';
+  document.querySelectorAll('.stats').forEach((el) => { el.textContent = tour + (ridden ? `${ridden} of 45 slides ridden · ${stars} ★${eb}` : eb.slice(3)); });
   document.querySelectorAll('[data-setting]').forEach((b) => {
     const k = b.dataset.setting, v = save.settings[k];
     const [ic, name, val, on] = { view: ['🎥', 'Camera', v === 'first' ? 'First person' : 'Chase', true], comfort: ['🌀', 'Comfort vignette', v ? 'On' : 'Off', !!v],
@@ -1143,6 +1332,12 @@ function refreshMenus() {
     $('pause-sub').innerHTML = `<span class="lv" style="--c:${L.color}">${S.zone ? `Endless · Zone ${S.zone}` : esc(L.name)}</span>`
       + `<span class="st"><b>${ord}</b><small>place</small></span><span class="st"><b>${(S.score || 0).toLocaleString()}</b><small>score</small></span>`
       + `<span class="st"><b>×${Math.floor(S.combo || 1)}</b><small>combo</small></span>`;
+    const ed = S.edge?.data, pts = ed?.points, me = pts && S.edge.path ? pts[Math.min(pts.length - 1, Math.round((S.s / S.edge.path.len) * (pts.length - 1)))] : null;
+    drawCourse($('pause-map'), S.zone ? null : park.levels.find((l) => l.id === L.id), { secrets: save.secrets, me });
+    const o = objectiveInfo();
+    $('pause-goal').innerHTML = split > 1 ? '<b>PARTY</b>Most points wins the round. Tricks, soaks, high-fives and finish order all score.'
+      : S.zone ? `<b>ENDLESS · KEEP YOUR FLOW ALIVE</b>Flow ${Math.round((S.flow ?? 1) * 100)}%. Tricks, hoops, gates and high-fives refill it. Best: ${(save.endlessBest || 0).toLocaleString()}`
+      : o ? `<b>RACE · WIN THE HEAT</b>${o.medals.win ? '🏆' : '○'} Win · ${o.medals.stunt ? '✦' : '○'} Stunts ${o.stunt.toLocaleString()} / ${o.stuntTarget.toLocaleString()} · ${o.medals.route ? '★' : '○'} Route ${o.route}<br>Tour: ${medalCount(save)} / 15 medals · rank ${rankOf(medalCount(save))}` : '';
   }
 }
 function show(id) {
@@ -1162,6 +1357,8 @@ function startRide(levelId) {
   }
   S.auto = false; S.mode = 'ride';
   S.score = 0; S.combo = 1; S.hype = 0; S.hypeOn = 0; S.heat = 0;
+  S.stats = newStats(); S.flow = 1; S.recap = null; S.tk = null; S.tt = null; S.runDist = 0; S.round = 0; S.roundWins = [0, 0, 0, 0];
+  recap.hide();
   show(null);
   hud.show(true);
   if (levelId) { enterLevel(levelId); startEdge(S.level.entry); S.v = 30; S.boost = 0; }
@@ -1183,17 +1380,17 @@ park.levels.forEach((L) => {
   $('level-pick').appendChild(b);
 });
 $('credit-list').innerHTML = CREDITS.map((c) => `<li><b>${c.title}</b> · ${c.bpm} BPM<br><small>${c.where}</small></li>`).join('') + '<li><small>Original Space Slides soundtrack, made for this game. All rights owned by the project.</small></li>';
-$('play').onclick = () => startRide(1);
+$('play').onclick = () => startRide((park.levels.find((l) => !save.wins[l.id]) || park.levels[0]).id);
 $('endless').onclick = () => { S.endlessSeed = (Math.random() * 1e9) | 0; for (const k of Object.keys(levels)) if (isZone(k)) delete levels[k]; startRide('E1'); };
 $('resume').onclick = () => pause(false);
-$('quit').onclick = () => { endParty(); S.mode = 'title'; S.auto = true; show('title'); hud.show(false); music.play('title'); refreshMenus(); };
+$('quit').onclick = () => { recap.hide(); S.recap = null; endParty(); S.mode = 'title'; S.auto = true; show('title'); hud.show(false); music.play('title'); refreshMenus(); };
 document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { audio.start(); if (S.mode === 'title') music.play('title'); show(b.dataset.open); });
 document.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => show(S.mode === 'title' ? 'title' : 'pause'));
 document.querySelectorAll('[data-setting]').forEach((b) => b.onclick = () => {
   const k = b.dataset.setting;
   if (k === 'view') save.settings.view = save.settings.view === 'first' ? 'chase' : 'first';
   if (k === 'comfort') save.settings.comfort = !save.settings.comfort;
-  if (k === 'roll') save.settings.roll = save.settings.roll === 'full' ? 'gentle' : 'full';
+  if (k === 'roll') { save.settings.roll = save.settings.roll === 'full' ? 'gentle' : 'full'; save.settings.rollChosen = true; }
   if (k === 'muted') { save.settings.muted = !save.settings.muted; audio.setMuted(save.settings.muted); music.setMuted(save.settings.muted); }
   persist(); refreshMenus();
 });
@@ -1258,10 +1455,16 @@ function renderLobby() {
   const L = PARTY_LEVELS[lobby.lvl];
   $('party-slots').innerHTML = [0, 1, 2, 3].map((i) => {
     const sl = lobby.slots[i];
-    if (!sl) return `<div class="pslot empty"><b>P${i + 1}</b><span>${i === lobby.slots.length ? 'Press <kbd>A</kbd> on a pad<br>or <kbd>Enter</kbd> on the keyboard' : ''}</span></div>`;
-    return `<div class="pslot in" style="--pc:${P_COLORS[i]}"><b>P${i + 1}</b><span>${sl.kind === 'keys' ? 'Keyboard' : esc(sl.name)}</span><small>${sl.kind === 'keys' ? 'Esc to leave' : 'B to leave'}</small></div>`;
+    if (!sl) return `<div class="pslot empty"><b>P${i + 1}</b><span>${i === lobby.slots.length ? 'Press <kbd>A</kbd> on a pad,<br><kbd>Space</kbd> for keyboard WASD<br>or <kbd>Enter</kbd> for keyboard arrows' : 'Open'}</span><small class="pjoin">${i === lobby.slots.length ? 'WAITING TO JOIN' : ''}</small></div>`;
+    const nm = sl.kind === 'keys' ? 'Keyboard · WASD' : sl.kind === 'keys2' ? 'Keyboard · Arrows' : esc(sl.name);
+    const how = sl.kind === 'keys' ? 'F cannon · Shift hype · Esc leave' : sl.kind === 'keys2' ? ', cannon · RShift hype · Backspace leave' : 'B to leave';
+    return `<div class="pslot in" style="--pc:${P_COLORS[i]}"><b>P${i + 1}</b><span>${nm}</span><small class="pready">✓ READY</small><small>${how}</small></div>`;
   }).join('');
   $('party-level').innerHTML = `<span style="--c:${L.color}">${esc(L.name)}</span>`;
+  const PL = park.levels.find((l) => l.id === L.id);
+  drawCourse($('party-map'), PL, { secrets: save.secrets });
+  $('party-tag').textContent = PL ? PL.tagline : 'Endless zones that speed up as you go. Party rules: most points wins.';
+  $('party-facts').textContent = PL ? courseFacts(PL, save) : 'Generated fresh every ride';
   const ok = lobby.slots.length >= 2;
   $('party-go').disabled = !ok;
   $('party-go').textContent = ok ? `Ride with ${lobby.slots.length} ▶` : 'Need 2 players';
@@ -1288,9 +1491,12 @@ function lobbyTick() {
     if (fl && !lobby['fx' + g.index]) lobbyLevel(Math.sign(ax));
     lobby['fx' + g.index] = fl;
   }
-  const kAt = has((x) => x.kind === 'keys');
-  if (kAt < 0 && (input.take('Space') || input.take('Enter'))) lobbyJoin({ kind: 'keys' });
-  if (input.take('Enter') && kAt >= 0 && lobby.slots.length >= 2) return partyGo();
+  const kAt = has((x) => x.kind === 'keys'), k2At = has((x) => x.kind === 'keys2');
+  // two riders can share one keyboard: WASD joins with Space, arrows with Enter.
+  // Press your join key again to start once 2+ have joined.
+  if (input.take('Space')) { if (kAt < 0) lobbyJoin({ kind: 'keys' }); else if (lobby.slots.length >= 2) return partyGo(); }
+  if (input.take('Enter')) { if (k2At < 0) lobbyJoin({ kind: 'keys2' }); else if (lobby.slots.length >= 2) return partyGo(); }
+  if (input.take('Backspace') && k2At >= 0) { lobby.slots.splice(k2At, 1); renderLobby(); }
   if (input.take('ArrowLeft') || input.take('KeyA')) lobbyLevel(-1);
   if (input.take('ArrowRight') || input.take('KeyD')) lobbyLevel(1);
   if (input.take('Escape')) { if (kAt >= 0) { lobby.slots.splice(kAt, 1); renderLobby(); } else closeParty(); }
@@ -1363,8 +1569,9 @@ function splitFrame(dt, rdt, draw) {
   const startHit = players.some((p) => p.pad && p.pad.index !== pads.index && (p.pad.hit(9) || p.pad.hit(16)));
   if (startHit) { if (S.mode === 'ride') pause(true); else if (S.mode === 'paused' && !$('pause').hidden) pause(false); }
   const riding = S.mode === 'ride' && !S.auto;
-  const inps = players.map((p) => (!riding ? ZERO_IN : p.kind === 'keys' ? input.readKeys() : (p.pad?.read() || ZERO_IN)));
-  const fires = players.map((p) => riding && (p.kind === 'keys' ? input.take('KeyF') : !!p.pad?.actHit('cannon')));
+  const twoKeys = players.some((p) => p.kind === 'keys2');
+  const inps = players.map((p) => (!riding ? ZERO_IN : p.kind === 'keys' ? input.readKeys(twoKeys ? 'wasd' : 'all') : p.kind === 'keys2' ? input.readKeys('arrows') : (p.pad?.read() || ZERO_IN)));
+  const fires = players.map((p) => riding && (p.kind === 'keys' ? input.take('KeyF') : p.kind === 'keys2' ? (input.take('Comma') || input.take('ControlRight')) : !!p.pad?.actHit('cannon')));
   players.forEach((p, i) => { if (i === 0) S.steer = inps[0].steer; else p.st.steer = inps[i].steer; });
   // slow-mo: anyone can hold it (their own meter); the whole world slows for everyone
   const hs = humans();
@@ -1506,7 +1713,7 @@ function frame(dt, draw) {
   // ---- slow motion: hold to slow the world (and the music) down; the meter
   // drains in ~3.5 s and refills slowly, and everyone slows, so races stay fair
   const riding = S.mode === 'ride' && !S.auto && !holo.expanded;
-  const wantSlow = riding && inp.slow && (S.slowM ?? 1) > 0.03 && !S.warp;
+  const wantSlow = !!(riding && inp.slow && (S.slowM ?? 1) > 0.03 && !S.warp);
   S.slowM = Math.max(0, Math.min(1, (S.slowM ?? 1) + (wantSlow ? -rdt / 3.5 : riding ? rdt / 25 : 0)));
   const vrNow = renderer.xr.isPresenting;
   fiveSlow = Math.max(0, fiveSlow - rdt);
@@ -1560,6 +1767,8 @@ function frame(dt, draw) {
   updateFX(dt);
   updateFiveFX(dt);
   hud.update(S, dt, rivals);
+  recap.objective(S, objectiveInfo());
+  hud.live(!S.auto ? liveText(S) : '');
   holo.root.visible = !S.auto && S.mode !== 'title';
   holo.compact = menus.device === 'touch';
   holo.attach(camera, rig, renderer.xr.isPresenting);
@@ -1721,4 +1930,4 @@ function sim(sec, auto = true) {
   }
   return { log };
 }
-window.__SS = { THREE, xr, sim, frame, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
+window.__SS = { THREE, xr, sim, frame, step: (dt, inp) => { if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };

@@ -18,12 +18,16 @@ export class Input {
   take(code) { const had = this.pressed.has(code); this.pressed.delete(code); return had; }
   endFrame() { this.pressed.clear(); }
   // keyboard only (split screen: the keyboard is one player)
-  readKeys() {
-    const k = this.keys;
+  // which: 'all' (one keyboard rider), 'wasd' or 'arrows' (two riders sharing it)
+  readKeys(which = 'all') {
+    const k = this.keys, w = which !== 'arrows', ar = which !== 'wasd';
+    const on = (c) => k.has(c);
     return {
-      steer: (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0),
-      tuck: k.has('ArrowUp') || k.has('KeyW') || k.has('Space') ? 1 : 0, brake: k.has('ArrowDown') || k.has('KeyS') ? 1 : 0,
-      hype: k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyE') ? 1 : 0, slow: k.has('KeyQ') ? 1 : 0,
+      steer: ((ar && on('ArrowRight')) || (w && on('KeyD')) ? 1 : 0) - ((ar && on('ArrowLeft')) || (w && on('KeyA')) ? 1 : 0),
+      tuck: (ar && on('ArrowUp')) || (w && (on('KeyW') || on('Space'))) ? 1 : 0,
+      brake: (ar && on('ArrowDown')) || (w && on('KeyS')) ? 1 : 0,
+      hype: (w && (on('ShiftLeft') || on('KeyE'))) || (ar && (on('ShiftRight') || (which === 'arrows' && on('Slash')))) ? 1 : 0,
+      slow: (w && on('KeyQ')) || (which === 'arrows' && on('Period')) ? 1 : 0,
     };
   }
   read() {

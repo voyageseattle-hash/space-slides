@@ -24,7 +24,16 @@ export class HUD {
     this.map.hidden = true;
     this.last = {};
   }
-  show(on) { this.el.hidden = !on; this.panel.visible = on && this.vr; }
+  show(on) {
+    // a hidden HUD keeps its finished CSS animations; showing it again would
+    // replay the last run's callouts and results, so clear them first
+    if (on && this.el.hidden) this.clearCallouts();
+    this.el.hidden = !on; this.panel.visible = on && this.vr;
+  }
+  clearCallouts() {
+    for (const id of ['pop', 'results', 'level-card', 'trick', 'course']) { const el = $(id); if (el) { el.classList.remove('on'); el.textContent = ''; } }
+    this.popT = 0; this.popText = '';
+  }
   setVR(on) { this.vr = on; this.panel.visible = on; this.el.classList.toggle('vr', on); }
   toggleMap() { this.mapOn = !this.mapOn; this.map.hidden = !this.mapOn; }
   set(id, v) { if (this.last[id] !== v) { this.last[id] = v; $(id).textContent = v; } }
@@ -46,6 +55,29 @@ export class HUD {
     p.textContent = text; p.style.color = color;
     p.classList.remove('on'); void p.offsetWidth; p.classList.add('on');
     this.popText = text; this.popT = 1.4;
+  }
+  // a player trick: big card with what you did and what it earned
+  trick(t, shown) {
+    const el = $('trick');
+    el.style.setProperty('--tc', t.color || '#ffd05e');
+    el.classList.toggle('big', !!t.big);
+    el.innerHTML = `<div class="tag">TRICK</div><div class="tn">${esc(t.name)}</div>${shown ? `<div class="tp">+${shown.toLocaleString()}</div>` : ''}<div class="tc">${t.chips.map((c) => `<span>${esc(c)}</span>`).join('')}</div>`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    this.popText = t.name; this.popT = 1.4;
+  }
+  // a course event (the track did it): smaller, lower, tagged
+  course(text, color = '#fff', big) {
+    const el = $('course');
+    el.style.setProperty('--cc', color);
+    el.style.fontSize = big ? '34px' : '';
+    el.innerHTML = `<small>COURSE</small>${esc(text)}`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    if (!(this.popT > 0.6)) { this.popText = text; this.popT = 1.1; }
+  }
+  live(text) { this.set('trickline', text); }
+  objective(html, key, low) {
+    if (this.objKey !== key) { this.objKey = key; $('obj').innerHTML = html; }
+    $('obj').classList.toggle('low', !!low);
   }
   flash(color) {
     const f = $('flash'); f.style.background = `radial-gradient(ellipse at center, transparent 40%, ${color}66)`;
@@ -103,7 +135,7 @@ export class HUD {
       fk.hidden = false;
       const save = window.__SS?.save;
       const n = S.options.length;
-      const key = S.options.map((o, i) => o.edge.data.id + (i === S.choice ? '*' : '')).join();
+      const key = S.options.map((o, i) => o.edge.data.id + (i === S.choice ? '*' : '')).join() + (S.forkLock ? 'L' : '');
       if (key !== this.forkKey) {
         this.forkKey = key;
         fk.innerHTML = S.options.map((o, i) => {
@@ -111,8 +143,9 @@ export class HUD {
           const hidden = o.edge.kind === 'secret' && !save?.secrets[`${S.level.data.id}-${o.edge.data.id}`];
           const name = hidden ? '? ? ?' : o.edge.data.name;
           const arrow = pos === 'l' ? '◀' : pos === 'r' ? '▶' : '▲';
-          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}</div>`;
+          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}${i === S.choice && S.forkLock ? '<b class="lk">LOCKED</b>' : ''}</div>`;
         }).join('');
+        fk.classList.toggle('locked', !!S.forkLock);
       }
     } else if (!fk.hidden) { fk.hidden = true; this.forkKey = ''; }
 
