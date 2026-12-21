@@ -1,0 +1,1575 @@
+import * as THREE from 'three';
+import park from './park.json';
+import titleArt from './title.jpg';
+import { sampleFrame, newFrame, surfaceOffset, R, LAUNCH } from './track.js';
+import { buildLevel, updateNPCs, resetEdgeBubbles, hideBubble, labelSprite, KIND_COLORS } from './level.js';
+import { ENV, RIDER } from './tubes.js';
+import { initSky } from './sky.js';
+import { FreefallFX } from './freefall.js';
+import { Post, Particles, Fireworks, ringBurst, makeDust } from './fx.js';
+import { makeRider } from './rider.js';
+import { Audio } from './audio.js';
+import { Music, BEAT, MU, CREDITS } from './music.js';
+import { Input } from './input.js';
+import { Pads } from './pad.js';
+import { TouchControls } from './touch.js';
+import { Menus } from './menus.js';
+import { PlayerHUD, layout, P_COLORS, P_TUBES } from './split.js';
+import { HUD } from './hud.js';
+import { HoloMap } from './holomap.js';
+import { XRPlay } from './xr.js';
+import { endlessZone } from './endless.js';
+import { addRideFeatures } from './features.js';
+
+// ---------------------------------------------------------------- setup
+// All shaders here write display-referred colour directly, so colour
+// management is off: flat canvas, bloom buffer and VR all match.
+THREE.ColorManagement.enabled = false;
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// dynamic resolution: phones start lower; perfTick() trades pixels for frame rate
+const COARSE = matchMedia('(pointer:coarse)').matches;
+const perf = { max: Math.min(devicePixelRatio, COARSE ? 1.5 : 2), min: 0.6, ema: 1 / 60, t: 0, good: 0, hold: 0, slowAtMin: 0 };
+perf.pr = perf.max;
+renderer.setPixelRatio(perf.pr);
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+initSky(renderer);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sunLight = new THREE.DirectionalLight(0xffffff, 2.6);
+sunLight.position.set(0.45, 0.8, 0.4);
+scene.add(sunLight);
+
+let camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 14000);
+let rig = new THREE.Group();
+rig.add(camera);
+scene.add(rig);
+
+let player = makeRider();
+scene.add(player);
+
+// comfort vignette + warp fade live on the camera so they work in VR too
+const vignette = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.ShaderMaterial({
+  transparent: true, depthTest: false, depthWrite: false,
+  uniforms: { uS: { value: 0 }, uC: { value: new THREE.Color(0, 0, 0) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);} ',
+  fragmentShader: 'uniform float uS; uniform vec3 uC; varying vec2 vUv; void main(){ float r=length(vUv*2.-1.); float a=smoothstep(0.75-uS*0.45,1.0-uS*0.3,r)*min(uS*1.6,0.95); gl_FragColor=vec4(uC,a);} ',
+}));
+vignette.position.z = -0.2; vignette.renderOrder = 999;
+camera.add(vignette);
+const fade = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false }));
+fade.renderOrder = 1000;
+camera.add(fade);
+
+// speed streaks around the rider (also sell speed in VR)
+const STREAKS = 160;
+const streakGeo = new THREE.BufferGeometry();
+streakGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(STREAKS * 6), 3));
+const streaks = new THREE.LineSegments(streakGeo, new THREE.LineBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+streaks.frustumCulled = false;
+scene.add(streaks);
+const streakSeed = Array.from({ length: STREAKS }, () => ({ s: Math.random() * 80, th: Math.random() * Math.PI * 2, r: 1 + Math.random() * 3.6 }));
+
+// v3 effects
+const post = new Post(renderer, scene, camera);
+const particles = new Particles(scene);
+const fireworks = new Fireworks(scene);
+const ffx = new FreefallFX(scene);
+const dust = makeDust();
+scene.add(dust);
+let flash = 0, lastBar = -1;
+const FWD = new THREE.Vector3(), UPV = new THREE.Vector3(), RGT = new THREE.Vector3();
+const SPRAY = new THREE.Color(0.75, 0.95, 1.0), _pv = new THREE.Vector3(), _pp = new THREE.Vector3(), _pg = new THREE.Vector3();
+const PARTY = ['#ff6fd0', '#59eafa', '#ffd05e', '#9dff6a', '#b48cff', '#ffffff'];
+// celebratory burst around the rider, in the plane across the slide
+function burst(colors, count = 70, speed = 9) {
+  if (S.auto) return;
+  ringBurst(particles, player.position, FWD, UPV, RGT, S.v + S.boost, colors, count, speed);
+}
+
+const audio = new Audio();
+const music = new Music(audio);
+let hud = new HUD(rig);
+const mainHud = hud;
+// rumble the current player's pad (split screen: each player has their own)
+const rumble = (a, b, ms) => (players[cur]?.pad || pads).rumble(a, b, ms);
+
+// ---------------------------------------------------------------- save data
+const SAVE_KEY = 'spaceslides.v1';
+const save = Object.assign({ ridden: {}, best: {}, secrets: {}, stars: {}, wins: {}, settings: {} },
+  (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { return {}; } })());
+save.settings = Object.assign({ view: 'chase', comfort: false, roll: 'full', muted: false }, save.settings);
+save.wins = save.wins || {};
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} };
+const holo = new HoloMap(park, save);
+// ---------------------------------------------------------------- devices
+const pads = new Pads(save.settings);
+const touch = new TouchControls(save.settings, hud);
+const input = new Input(pads, touch);
+const menus = new Menus({ pads, touch, settings: save.settings, persist, onToast: (t, warn) => toast(t, warn) });
+function toast(text, warn) {
+  const t = $('toast'); t.textContent = text; t.classList.toggle('warn', !!warn);
+  t.classList.remove('on'); void t.offsetWidth; t.classList.add('on');
+  if (warn && S.mode === 'ride' && !S.auto) pause(true);
+}
+// haptics: every big sound also lands in your hands (pad rumble / phone buzz)
+const HAPTIC = { pickup: [0, 0.12, 35], pad: [0.35, 0.6, 140], bump: [0.6, 0.35, 160], crash: [1, 0.8, 380], star: [0.15, 0.45, 110],
+  warp: [0.4, 0.5, 450], launch: [0.55, 0.8, 500], catch: [1, 1, 320], choose: [0, 0.18, 30] };
+for (const [k, [st, wk, ms]] of Object.entries(HAPTIC)) {
+  const f = audio[k]?.bind(audio); if (!f) continue;
+  audio[k] = (...a) => { f(...a); if (!S.auto) { (players[cur]?.pad || pads).rumble(st, wk, ms); if (menus.device === 'touch' && st > 0.3) touch.buzz(Math.round(ms * 0.4)); } };
+}
+music.setMuted(save.settings.muted); audio.setMuted(save.settings.muted);
+// when a layer drops in on the bar, the sky answers
+music.onLayer = (name, wait) => setTimeout(() => { if (S.mode === 'ride' && !S.auto) { celebrate(name === 'top' ? 3 : 2); flash = Math.max(flash, 0.18); } }, Math.max(0, wait * 1000));
+
+// ---------------------------------------------------------------- levels
+const levels = {};
+const isZone = (id) => typeof id === 'string' && id[0] === 'E';
+function getLevel(id) {
+  if (!levels[id]) {
+    const data = isZone(id) ? endlessZone(+id.slice(1), S.endlessSeed) : park.levels.find((l) => l.id === id);
+    addRideFeatures(data); // loops, corkscrews, spirals, drops and jumps carved into the atlas routes
+    const L = buildLevel(data);
+    L.exitDist = exitDistances(L);
+    decorateForks(L);
+    levels[id] = L;
+  }
+  return levels[id];
+}
+// shortest distance from each node to any exit portal (for race positions)
+function exitDistances(L) {
+  const d = {};
+  for (const id of Object.keys(L.nodes)) d[id] = L.nodes[id].to ? 0 : Infinity;
+  for (let k = 0; k < 8; k++) for (const e of L.edges) d[e.from] = Math.min(d[e.from], e.path.len + d[e.to]);
+  return d;
+}
+
+// Paint the fork lanes: the last stretch of every slide gets one coloured
+// floor lane per branch, in the same left-to-right order the branches leave,
+// with the branch name floating over its lane.
+function decorateForks(L) {
+  L.allEdges = [...L.edges, L.entry];
+  for (const e of L.allEdges) {
+    const opts = forkOptions(L, e);
+    if (!opts || opts.length < 2) continue;
+    const n = opts.length, u = e.mats[0].uniforms;
+    const from = Math.max(e.path.len * 0.35, e.path.len - 170);
+    u.uLaneN.value = n; u.uLaneFrom.value = from;
+    opts.forEach((o, i) => {
+      if (i < 4) u.uLaneCol.value[i].set(o.color);
+      const th = ((i + 0.5) / n * 2 - 1) * 1.1;
+      for (const back of [70, 28]) {
+        sampleFrame(e.path, e.path.len - back, fr);
+        surfaceOffset(fr, th, R - 2.3, off);
+        const lab = labelSprite(o.edge.kind === 'secret' ? '? ? ?' : o.edge.data.name, o.color, 0.2);
+        lab.position.copy(fr.pos).add(off);
+        L.group.add(lab);
+      }
+    });
+  }
+}
+
+const RIVALS = [
+  { name: 'Nova', color: 0xff6fb8, skill: 1.03 },
+  { name: 'Blitz', color: 0x59eafa, skill: 1.0 },
+  { name: 'Mochi', color: 0xb48cff, skill: 0.97 },
+];
+const rivals = RIVALS.map((r) => {
+  const mesh = makeRider({ tubeColor: r.color });
+  scene.add(mesh);
+  return { ...r, mesh, edge: null, s: 0, v: 30, th: 0, om: 0, done: false, time: 0 };
+});
+
+const S = {
+  mode: 'title', auto: true,
+  level: null, edge: null, s: 0, v: 30, boost: 0, th: 0, om: 0,
+  edgeTime: 0, levelTime: 0, score: 0, combo: 1, comboT: 0, hype: 0, hypeOn: 0,
+  choice: 0, options: null, warp: null, q: new THREE.Quaternion(), qInit: false, t: 0, air: false, steer: 0,
+  usedPads: new Set(), headX0: null, shake: 0, spin: 0, wasAir: false, place: 4, draft: 0,
+};
+
+// ---------------------------------------------------------------- local players
+// Player 1 lives in S (with the original rig/camera/HUD). In split screen,
+// players 2-4 keep their own copy of the per-rider fields; to run gameplay
+// for one of them we swap their fields into S and the rider/camera/HUD
+// globals, run the same code, and swap back. Everything level-wide stays in S.
+const PKEYS = ['edge', 's', 'v', 'boost', 'th', 'om', 'edgeTime', 'score', 'combo', 'comboT', 'hype', 'hypeOn', 'choice', 'options', 'q', 'qInit',
+  'air', 'steer', 'usedPads', 'shake', 'spin', 'wasAir', 'place', 'draft', 'heat', 'prevEdge', 'autoPick', 'ff', 'freefall', 'ammo', 'ko', 'koT',
+  'koImmune', 'backT', 'backing', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh'];
+const players = [{ st: {}, mesh: player, rig, camera, hud, pad: null, kind: 'all' }];
+let cur = 0, split = 1;
+function swapTo(i) {
+  if (i === cur) return;
+  const a = players[cur], b = players[i];
+  for (const k of PKEYS) a.st[k] = S[k];
+  for (const k of PKEYS) S[k] = b.st[k];
+  player = b.mesh; rig = b.rig; camera = b.camera; hud = b.hud;
+  cur = i;
+  FWD.set(0, 0, -1).applyQuaternion(player.quaternion);
+  UPV.set(0, 1, 0).applyQuaternion(player.quaternion);
+  RGT.set(1, 0, 0).applyQuaternion(player.quaternion);
+}
+function withPlayer(i, fn) { const was = cur; swapTo(i); try { return fn(); } finally { swapTo(was); } }
+// every human rider as a plain object (current one = S)
+function humans() { return players.map((p, i) => (i === cur ? S : p.st)); }
+function freshRider(i, L) {
+  return { edge: L.entry, s: 4 + i * 5, v: 30, boost: 0, th: [0, -0.7, 0.7, 0][i], om: 0, edgeTime: 0, score: players[i]?.st.score || 0, combo: 1, comboT: 0,
+    hype: 0, hypeOn: 0, choice: 0, options: null, q: new THREE.Quaternion(), qInit: false, air: false, steer: 0, usedPads: new Set(), shake: 0, spin: 0,
+    wasAir: false, place: 4, draft: 0, heat: 0, prevEdge: null, autoPick: null, ff: null, freefall: null, ammo: 3, ko: 0, koT: 0, koImmune: 0, backT: 2.5,
+    backing: false, wobA: 0, slowM: 1, done: false, finishT: 0, lastBump: -9, headX0: null, _hypeReady: false, camClamp: 0, time: 0, mesh: players[i].mesh };
+}
+S.mesh = player;
+
+function enterLevel(id) {
+  if (S.level) scene.remove(S.level.group);
+  const L = getLevel(id);
+  scene.add(L.group);
+  S.level = L;
+  ENV.value = L.skyTex;
+  dust.material.uniforms.uColor.value.set(L.pal.alt);
+  S.edge = L.entry; S.s = 0; S.th = 0; S.om = 0; S.qInit = false; S.ff = null; S.freefall = null;
+  S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0;
+  L.edges.forEach((e) => resetEdgeBubbles(L, e));
+  rivals.forEach((r, i) => { r.edge = L.entry; r.lane = [-0.75, 0.75, 0][i]; r.s = 10 + i * 9; r.th = r.lane; r.om = 0; r.v = 31 + i; r.done = false; r.mesh.visible = true; r.ko = 0; });
+  if (split > 1) {
+    // fewer AI rivals the more humans there are (7 riders max)
+    rivals.forEach((r, i) => { if (i >= Math.max(1, 4 - split)) { r.done = true; r.off = true; r.mesh.visible = false; } else r.off = false; r.s += 14; });
+    for (let i = 1; i < players.length; i++) { const sc = players[i].st.score || 0; players[i].st = freshRider(i, L); players[i].st.score = sc; players[i].mesh.visible = true; players[i].hud.clearResults(); players[i].hud.buildMinimap(L); }
+    players[0].hud.clearResults?.(); S.done = false; S.finishT = 0; player.visible = true;
+    S.th = 0; S.s = 4; S.ammo = 3; S.slowM = 1;
+    if (players[0].hud.buildMinimap && players[0].hud !== mainHud) players[0].hud.buildMinimap(L);
+    S.partyEnd = null;
+  } else rivals.forEach((r) => { r.off = false; });
+  if (isZone(id)) {
+    // endless: free the zone before last, preload the next zone's track
+    const k = +id.slice(1), old = levels[`E${k - 2}`];
+    if (old) { old.group.traverse((o) => o.geometry?.dispose()); old.skyTex?.dispose?.(); delete levels[`E${k - 2}`]; }
+    S.zone = k; holo.setZone(L.data);
+    if (!S.auto) { hud.levelCard(L.data); music.play(`l${L.data.id}`); music.preload([`l${(k % 5) + 1}`]); }
+  } else {
+    S.zone = 0; holo.setZone(null);
+    if (!S.auto) { save.visited = save.visited || {}; save.visited[id] = true; persist(); holo.refresh(); }
+    if (!S.auto) { hud.levelCard(L.data); music.play(`l${id}`); const nx = L.data.nodes.filter((n) => n.to).map((n) => `l${n.to}`); music.preload(nx); }
+  }
+  hud.buildMinimap(L);
+}
+
+function startEdge(edge) {
+  S.edge = edge; S.edgeTime = 0; S.options = null; S.usedPads.clear();
+  resetEdgeBubbles(S.level, edge);
+  for (const e of S.level.edges) for (const m of e.mats) { m.uniforms.uHi.value = 0; m.uniforms.uDim.value = 0; }
+  const key = `${S.level.data.id}-${edge.data.id}`;
+  if (edge.kind === 'secret' && !save.secrets[key] && !S.auto && !S.zone) {
+    save.secrets[key] = true; persist();
+    hud.pop('SECRET FOUND', '#ff6fd0'); addScore(500);
+    audio.star();
+  }
+  if (!S.auto) hud.slideName(edge);
+}
+
+function finishEdge(edge) {
+  if (edge.kind === 'entry' || S.auto || S.zone) return;
+  const key = `${S.level.data.id}-${edge.data.id}`;
+  const t = S.edgeTime, target = edge.data.seconds;
+  save.ridden[key] = true;
+  if (save.best[key] == null || t < save.best[key]) save.best[key] = t;
+  if (t <= target) { save.stars[key] = true; addScore(250); hud.pop(`★ ${t.toFixed(1)}s`, '#ffd05e'); audio.star(); }
+  persist(); holo.refresh();
+}
+
+// ---------------------------------------------------------------- scoring
+function addScore(n) { S.score += Math.round(n * Math.floor(S.combo)); }
+function bumpCombo(n, hype) {
+  S.combo = Math.min(8, S.combo + n); S.comboT = 0;
+  S.hype = Math.min(1, S.hype + hype);
+  if (S.hype >= 1 && !S._hypeReady) { S._hypeReady = true; hud.pop('HYPE READY', '#ff9bd4'); }
+}
+function crash() {
+  if (S.hypeOn > 0) { hud.pop('SMASH!', '#ff9bd4'); addScore(150); return; }
+  S.v *= 0.55; S.boost = 0; S.combo = 1; S.shake = 0.5;
+  hud.pop('SPLASH!', '#ff6b6b'); hud.flash('#ff4d6d'); audio.crash();
+  burst(['#bff6ff', '#ffffff', '#7fd8ff'], 200, 14);
+}
+
+// ---------------------------------------------------------------- ride sim
+const fr = newFrame(), off = new THREE.Vector3(), rUp = new THREE.Vector3(), rRight = new THREE.Vector3();
+const basis = new THREE.Matrix4(), qT = new THREE.Quaternion(), qL = new THREE.Quaternion();
+const negT = new THREE.Vector3(), tmp = new THREE.Vector3();
+const G = 26, STEER = 32;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+function forkOptions(level, edge) {
+  const node = level.nodes[edge.to];
+  if (!node || node.to) return null;
+  const ids = level.out[edge.to];
+  sampleFrame(edge.path, edge.path.len, fr);
+  const right = fr.right.clone();
+  const opts = ids.map((i) => {
+    const e = level.edges[i];
+    const k = Math.min(e.path.n, Math.round(35 / e.path.step));
+    const d = new THREE.Vector3().fromArray(e.path.pos, k * 3).sub(node.pos);
+    return { edge: e, lat: d.dot(right) };
+  });
+  opts.sort((a, b) => a.lat - b.lat);
+  // each branch keeps its kind colour; a second branch of the same kind gets a sister shade
+  const seen = {};
+  for (const o of opts) { const k = o.edge.kind; o.color = seen[k] ? { flow: '#6a9bff', rush: '#ffd05e', secret: '#c58cff' }[k] : KIND_COLORS[k]; seen[k] = true; }
+  return opts;
+}
+function chooseIndex(n, th) {
+  const x = Math.max(-0.999, Math.min(0.999, th / 1.1));
+  return Math.min(n - 1, Math.floor((x + 1) / 2 * n));
+}
+function lateral(o, vel, steer, dt) {
+  const eff = Math.max(G + vel * vel * fr.vertK, 0.3 * G);
+  const acc = (-eff * Math.sin(o.th) - vel * vel * fr.latK * Math.cos(o.th) + steer * STEER) / R - 2.4 * o.om;
+  o.om += acc * dt; o.th += o.om * dt;
+}
+const progress = (r) => (r.done ? -1e6 + r.time : (r.edge.path.len - r.s) + (S.level.exitDist[r.edge.to] ?? 0));
+
+const MOVE_CALL = { loop: ['LOOP THE LOOP!', '#ffd05e', 150], corkscrew: ['CORKSCREW!', '#7ff6ff', 100], spiral: ['SPIRAL DROP!', '#ff9bd4', 150], drop: ['WATERFALL DROP!', '#9fffb0', 100] };
+function step(dt, inp) {
+  const L = S.level, e = S.edge, path = e.path;
+  const pace = e.kind === 'entry' ? 34 : path.len / e.data.seconds;
+  S.air = !!(e.air && S.s > e.air[0] && S.s < e.air[1]);
+  if (S.air && !S.ff && LAUNCH.has(e.data.name) && S.s - e.air[0] < 20) startFreefall(e);
+  if (S.ff) { stepFreefall(dt, inp); return; }
+  // knocked off your tube: no control for a moment while you scramble back on
+  if (S.ko > 0) { S.ko -= dt; inp = { steer: 0, tuck: 0, brake: 0, hype: 0 }; }
+  S.koImmune = Math.max(0, (S.koImmune || 0) - dt);
+  // hold brake once you've stopped to paddle backwards (limited stamina)
+  const wantBack = inp.brake > 0.5 && S.v < 12 && (S.backT ?? 2.5) > 0 && !S.air && S.s > 2;
+  S.backing = wantBack;
+  if (wantBack) S.backT = (S.backT ?? 2.5) - dt; else S.backT = Math.min(2.5, (S.backT ?? 2.5) + dt * 0.5);
+  const target = wantBack ? -9 : pace * (S.ko > 0 ? 0.3 : 0.94 + 0.2 * inp.tuck - 0.35 * inp.brake);
+  if (!S.air) S.v += (target - S.v) * (1 - Math.exp(-dt * (wantBack || S.v < 0 ? 3 : 0.9)));
+  S.boost *= Math.exp(-dt * 0.6);
+  if (S.hypeOn > 0) { S.hypeOn -= dt; S.boost = Math.max(S.boost, 16); }
+  if (inp.hype && S.hype >= 1 && S.hypeOn <= 0) { S.hypeOn = 5; S.hype = 0; S._hypeReady = false; hud.pop('HYPE!', '#ff9bd4'); audio.warp(); burst(PARTY, 160, 16); flash = 0.35; }
+  const vel = S.v + S.boost + S.draft;
+  const sPrev = S.s;
+  S.s += vel * dt;
+  if (S.s < 0) { S.s = 0; S.v = Math.max(0, S.v); }
+  S.edgeTime += dt; if (split === 1) S.levelTime += dt;
+  S.comboT += dt;
+  if (S.comboT > 3.5) S.combo = Math.max(1, S.combo - dt * 1.5);
+
+  sampleFrame(path, Math.min(S.s, path.len), fr);
+  if (!S.air) {
+    lateral(S, vel, inp.steer, dt);
+    // over the top of the tube = barrel roll
+    if (Math.abs(S.th) > Math.PI) {
+      S.th = wrap(S.th);
+      if (!S.auto) { addScore(200); bumpCombo(1, 0.2); hud.pop('BARREL ROLL', '#7ff6ff'); audio.star(); burst(PARTY, 120, 12); }
+    }
+    if (S.wasAir) {
+      const spins = Math.floor(Math.abs(S.spin) / Math.PI + 0.25);
+      if (spins > 0 && !S.auto) { addScore(150 * spins); bumpCombo(spins * 0.5, 0.1 * spins); hud.pop(`${spins * 180}° SPIN`, '#ffd05e'); }
+      S.spin = 0;
+    }
+  } else {
+    S.om *= Math.exp(-dt * 2);
+    S.spin += inp.steer * dt * 7;
+  }
+  S.wasAir = S.air;
+
+  if (!S.auto) {
+    // bubbles (double value on the beat)
+    for (const b of e.bubbles || []) {
+      if (b.taken || Math.abs(b.s - S.s) > 2.6) continue;
+      const d = Math.abs(wrap(b.th - S.th));
+      if (d * R < 2.4) {
+        b.taken = true; hideBubble(L, b.i);
+        const onBeat = music.beatError() < 0.15;
+        addScore(onBeat ? 20 : 10); bumpCombo(onBeat ? 0.25 : 0.1, 0.025);
+        S.boost = Math.min(S.boost + 1.2, 18);
+        audio.pickup(Math.floor(S.combo * 2));
+        burst(['#ffe27a', '#fff6c8'], onBeat ? 16 : 8, 5);
+      }
+    }
+    for (const p of e.pads || []) {
+      if (S.usedPads.has(p.i) || Math.abs(p.s - S.s) > 2.8) continue;
+      if (Math.abs(wrap(p.th - S.th)) * R < 2.2) { S.usedPads.add(p.i); S.boost = Math.min(S.boost + 9, 24); audio.pad(); hud.flash('#7ff6ff'); burst(['#7ff6ff', '#ffffff'], 50, 8); }
+    }
+    for (const h of e.hoops || []) {
+      if (h.taken || !(sPrev < h.s && S.s >= h.s)) continue;
+      if (Math.abs(wrap(h.th - S.th)) * R < 2.2) {
+        h.taken = true; h.mesh.visible = false;
+        const perfect = music.beatError() < 0.14;
+        S.boost = Math.min(S.boost + (perfect ? 12 : 6), 26);
+        addScore(perfect ? 120 : 50); bumpCombo(perfect ? 1 : 0.5, perfect ? 0.15 : 0.08);
+        hud.pop(perfect ? 'PERFECT!' : 'HOOP', perfect ? '#ffd05e' : '#7ff6ff');
+        audio.pad();
+        burst(perfect ? PARTY : ['#7ff6ff', '#ffffff'], perfect ? 130 : 60, perfect ? 13 : 9);
+        if (perfect) { flash = 0.18; celebrate(1); }
+      }
+    }
+    for (const g of e.gates || []) {
+      if (S.usedPads.has(g) || !(sPrev < g.s && S.s >= g.s)) continue;
+      S.usedPads.add(g); // per rider, so everyone in split screen gets tested
+      g.passed = true;
+      const gapTh = g.th0 + g.w * S.t;
+      if (Math.abs(wrap(gapTh - S.th)) > g.gap - 0.12) crash();
+      else { addScore(80); bumpCombo(0.5, 0.06); hud.pop('THREADED', '#9fffb0'); burst(['#9fffb0', '#ffffff'], 60, 10); }
+    }
+    // rivals: drafting and bumps
+    S.draft *= Math.exp(-dt * 1.5);
+    for (const r of rivals) {
+      if (r.done || r.edge !== e) continue;
+      const ds = r.s - S.s, dth = Math.abs(wrap(r.th - S.th));
+      if (ds > 4 && ds < 28 && dth < 0.5) S.draft = Math.min(8, S.draft + dt * 6);
+    }
+    if (!S.air) bumpRiders(dt);
+    // carved ride moves: a cheer and a little score each time you clear one
+    for (const m of e.data.moveAt || []) {
+      const sEnd = m.u1 * path.len;
+      if (!(sPrev < sEnd && S.s >= sEnd) || m.name === 'jump') continue;
+      const [txt, col, pts] = MOVE_CALL[m.name] || ['NICE', '#fff', 50];
+      addScore(pts); bumpCombo(0.35, 0.05); hud.pop(txt, col);
+    }
+  }
+
+  // fork choice
+  if (!S.options && S.s > path.len - 200) S.options = forkOptions(L, e);
+  if (S.options) {
+    let idx;
+    if (S.auto) { if (S.autoPick == null) S.autoPick = Math.floor(Math.random() * S.options.length); idx = S.autoPick; }
+    else idx = chooseIndex(S.options.length, S.th);
+    if (idx !== S.choice) { S.choice = idx; if (!S.auto) audio.choose(); }
+    if (split === 1) S.options.forEach((o, i) => {
+      for (const m of o.edge.mats) { m.uniforms.uHi.value = i === S.choice ? 1 : 0; m.uniforms.uDim.value = i === S.choice ? 0 : 1; }
+      const g = o.edge.gate;
+      if (g) { g.arch.material.uniforms.uC.value.set(o.color); g.label.material.color.set(o.color); g.group.scale.setScalar(i === S.choice ? 1.15 : 0.9); }
+    });
+    if (split === 1) e.mats[0].uniforms.uLaneSel.value = S.choice;
+  }
+
+  if (S.s >= path.len) {
+    const node = L.nodes[e.to];
+    finishEdge(e);
+    if (node.to) { finishLevel(node); return; }
+    const opts = S.options || forkOptions(L, e);
+    const next = opts[Math.min(S.choice, opts.length - 1)].edge;
+    S.s -= path.len; S.autoPick = null;
+    S.prevEdge = e;
+    startEdge(next);
+  }
+}
+
+// ---------------------------------------------------------------- bumping
+// Riders are discs on the tube surface (along the slide x around the wall).
+// Contacts trade momentum with some bounce, and the sideways part is boosted
+// so a bump sends you riding up the wall. Hits from behind score.
+const BUMP_D = 2.4, BUMP_E = 0.7, BUMP_SIDE = 1.7;
+const bodies = [];
+function riderBody(o, isPlayer) { return { o, isPlayer, v: isPlayer ? S.v + S.boost + S.draft : o.v }; }
+function collidePair(A, B, dt) {
+  const a = A.o, b = B.o;
+  const ds = b.s - a.s, dl = R * wrap(b.th - a.th), d = Math.hypot(ds, dl);
+  if (d >= BUMP_D || d < 1e-4) return;
+  const nx = ds / d, ny = dl / d;
+  // separate
+  const ov = (BUMP_D - d) * 0.5;
+  a.s -= nx * ov; b.s += nx * ov; a.th -= ny * ov / R; b.th += ny * ov / R;
+  const rel = (B.v - A.v) * nx + R * (b.om - a.om) * ny;
+  if (rel >= 0) return;
+  const J = -(1 + BUMP_E) * rel / 2;
+  const dvA = -J * nx, dvB = J * nx;
+  if (A.isPlayer) S.v = Math.max(8, S.v + dvA); else a.v = Math.max(8, a.v + dvA);
+  if (B.isPlayer) S.v = Math.max(8, S.v + dvB); else b.v = Math.max(8, b.v + dvB);
+  const side = (J * ny * BUMP_SIDE + Math.sign(ny || 1) * Math.min(1.2, J * 0.15)) / R;
+  a.om -= side; b.om += side;
+  bumpFX(A, B, J, nx);
+}
+const _bp = new THREE.Vector3();
+function bumpFX(A, B, J, nx) {
+  const k = Math.min(1, J / 10);
+  for (const X of [A, B]) X.o.wobA = Math.max(X.o.wobA || 0, 0.12 + 0.35 * k);
+  if (!A.isPlayer && !B.isPlayer) return;
+  const me = A.isPlayer ? A : B, them = A.isPlayer ? B : A;
+  if (S.t - (them.o.lastBump || -9) < 0.25 || S.auto) { them.o.lastBump = S.t; return; }
+  them.o.lastBump = S.t;
+  // splash where you meet
+  const tm = them.o.mesh || null;
+  _bp.copy(player.position); if (tm) _bp.lerp(tm.position, 0.5);
+  const n = Math.round(24 + 70 * k);
+  for (let i = 0; i < n; i++) {
+    _pv.set(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(4 + 10 * k * Math.random()).addScaledVector(UPV, 3);
+    particles.emit(_bp, _pv.add(FWD.clone().multiplyScalar(S.v * 0.8)), SPRAY, 0.18 + Math.random() * 0.3, 0.4 + Math.random() * 0.5, _pg.copy(UPV).multiplyScalar(-14));
+  }
+  S.shake = Math.max(S.shake, 0.2 + 0.45 * k);
+  audio.bump();
+  if (k > 0.45) { audio.tone?.(70, 0.25, 'sine', 0.18 * k, 0.6); rumble(0.9 * k, 0.6, 220); }
+  // you hit them from behind: reward it
+  const hitter = (me === A ? nx > 0 : nx < 0);
+  if (hitter && k > 0.2) { const pts = Math.round(40 + 120 * k); addScore(pts); bumpCombo(0.25 + 0.25 * k, 0.04); hud.pop(k > 0.6 ? 'SLAM!' : 'BUMP!', '#ff9a5a'); }
+  else if (k > 0.5) hud.pop('OOF!', '#bff6ff');
+}
+const _npcP = new THREE.Vector3();
+// ---------------------------------------------------------------- water cannons
+// A jet of water fired down the tube. It travels in tube coordinates, so it
+// follows the slide round bends. Hitting a rider knocks them off their tube
+// for a moment. Ammo refills over time; rivals shoot too.
+const shots = [];
+const AMMO_MAX = 3, AMMO_REFILL = 4;
+function fireCannon(owner) {
+  const isP = owner === S;
+  if (isP) { if ((S.ammo ?? AMMO_MAX) < 1 || S.ko > 0 || S.air || S.ff) return; S.ammo = (S.ammo ?? AMMO_MAX) - 1; }
+  const e = owner.edge, v0 = isP ? S.v + S.boost + S.draft : owner.v;
+  // humans are tracked by player index (S is swapped between players)
+  shots.push({ edge: e, s: owner.s + 2.5, th: owner.th, v: Math.max(10, v0) + 42, life: 1.25, owner: isP ? null : owner, hp: isP ? cur : -1 });
+  if (isP || (owner.mesh && owner.mesh.position.distanceTo(player.position) < 60)) audio.cannon();
+}
+const _sf = newFrame(), _so = new THREE.Vector3(), JET = new THREE.Color(0.55, 0.9, 1.0);
+function stepShots(dt) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const sh = shots[i];
+    sh.life -= dt; sh.s += sh.v * dt;
+    if (sh.life <= 0 || sh.s > sh.edge.path.len) { shots.splice(i, 1); continue; }
+    // the jet: a stream of droplets along the tube
+    sampleFrame(sh.edge.path, Math.min(sh.s, sh.edge.path.len), _sf);
+    surfaceOffset(_sf, sh.th, R - 1.0, _so);
+    _pp.copy(_sf.pos).add(_so);
+    if (sh.edge === S.edge || sh.edge.to === S.edge.from) for (let k = 0; k < 5; k++) {
+      _pv.copy(_sf.tan).multiplyScalar(sh.v * 0.6).add(_pg.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(3));
+      particles.emit(_pp.clone().addScaledVector(_sf.tan, -k * 0.8), _pv, JET, 0.35 + Math.random() * 0.25, 0.25, _pg.set(0, -6, 0));
+    }
+    // hits
+    let hit = false;
+    for (let h = 0; h < players.length && !hit; h++) {
+      const t = h === cur ? S : players[h].st;
+      if (h === sh.hp || t.done || t.edge !== sh.edge) continue;
+      if (Math.abs(t.s - sh.s) > 2.6 || R * Math.abs(wrap(t.th - sh.th)) > 2.0) continue;
+      shots.splice(i, 1); hit = true;
+      withPlayer(h, () => knockOff(S, sh));
+    }
+    if (hit) continue;
+    for (const t of rivals) {
+      if (t === sh.owner || t.done || t.off || t.edge !== sh.edge) continue;
+      if (Math.abs(t.s - sh.s) > 2.6 || R * Math.abs(wrap(t.th - sh.th)) > 2.0) continue;
+      shots.splice(i, 1);
+      knockOff(t, sh);
+      break;
+    }
+  }
+}
+function knockOff(t, sh) {
+  const isP = t === S;
+  if (isP && (S.hypeOn > 0 || S.koImmune > 0 || S.air || S.ff)) { if (S.hypeOn > 0) hud.pop('BLOCKED!', '#ff9bd4'); return; }
+  if (!isP && (t.ko > 0)) return;
+  t.ko = 1.4; t.koT = 0;
+  if (isP) {
+    S.koImmune = 3; S.v *= 0.45; S.boost = 0; S.combo = 1; S.shake = 0.7;
+    hud.pop('KNOCKED OFF!', '#7fd8ff'); hud.flash('#59eafa'); audio.splashHit(); rumble(1, 0.9, 420);
+    burst(['#bff6ff', '#ffffff', '#7fd8ff'], 220, 16);
+  } else {
+    t.v *= 0.4; t.om += (Math.random() - 0.5) * 3;
+    const near = t.mesh.position.distanceTo(player.position) < 80;
+    if (near) {
+      audio.splashHit();
+      for (let k = 0; k < 90; k++) { _pv.set(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize().multiplyScalar(5 + Math.random() * 9); particles.emit(t.mesh.position, _pv, SPRAY, 0.2 + Math.random() * 0.3, 0.6, _pg.set(0, -14, 0)); }
+    }
+    if (sh.hp >= 0 && players[sh.hp]) withPlayer(sh.hp, () => { addScore(300); bumpCombo(0.75, 0.12); hud.pop(`SOAKED ${t.name || ''}!`.replace(' !', '!'), '#7ff6ff'); rumble(0.3, 0.5, 120); });
+  }
+  // a human soaked by another human: the shooter scores too
+  if (isP && sh.hp >= 0 && sh.hp !== cur && players[sh.hp]) { const victim = cur + 1; withPlayer(sh.hp, () => { addScore(300); bumpCombo(0.75, 0.12); hud.pop(`SOAKED P${victim}!`, '#7ff6ff'); }); }
+}
+// rivals: take a shot at whoever is just ahead in their lane
+function rivalCannons(dt) {
+  const marks = [...humans(), ...rivals];
+  for (const r of rivals) {
+    if (r.done || r.off || r.ko > 0) continue;
+    r.cd = (r.cd ?? 4 + Math.random() * 6) - dt;
+    if (r.cd > 0) continue;
+    const e = r.edge;
+    if (e.air && r.s > e.air[0] - 10 && r.s < e.air[1]) continue;
+    for (const t of marks) {
+      if (t === r || t.done || t.off || t.edge !== e) continue;
+      const ds = t.s - r.s;
+      if (ds > 6 && ds < 45 && R * Math.abs(wrap(t.th - r.th)) < 2.2) { fireCannon(r); r.cd = 5 + Math.random() * 7; break; }
+    }
+  }
+}
+
+function bumpRiders(dt) {
+  const e = S.edge;
+  bodies.length = 0;
+  bodies.push(riderBody(S, true));
+  for (const r of rivals) if (!r.done && r.edge === e && !(e.air && r.s > e.air[0] && r.s < e.air[1])) bodies.push(riderBody(r, false));
+  for (let i = 0; i < players.length; i++) { const h = players[i].st; if (i !== cur && !h.done && !h.ff && h.edge === e) bodies.push(riderBody(h, false)); }
+  for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) collidePair(bodies[i], bodies[j], dt);
+  // park riders: kinematic, so they get shoved aside and you bounce off
+  for (const n of S.level.npcs || []) {
+    if (n.edge !== e || Math.abs(n.s - S.s) > 4) continue;
+    if (player.position.distanceTo(n.mesh.position) > BUMP_D) continue;
+    const side = Math.sign(n.mesh.position.clone().sub(player.position).dot(RGT)) || 1;
+    n.th = Math.max(-1.3, Math.min(1.3, n.th + side * 0.5));
+    if (n.s > S.s) n.s += 3;
+    n.wobA = 0.5;
+    S.om -= side * 1.2 / R * 4; S.v = Math.max(8, S.v * 0.93);
+    bumpFX({ o: S, isPlayer: true, v: S.v }, { o: n, isPlayer: false, v: 0 }, 9, n.s > S.s ? 1 : -1);
+  }
+}
+
+function stepRivals(dt) {
+  const L = S.level;
+  // rubber band against the leading human still racing
+  const hs = humans();
+  let myProg = progress({ edge: S.edge, s: S.s, done: false });
+  if (split > 1) { myProg = Infinity; for (const h of hs) if (!h.done) myProg = Math.min(myProg, progress({ edge: h.edge, s: h.s, done: false })); if (!isFinite(myProg)) myProg = 0; }
+  for (const r of rivals) {
+    if (r.done) continue;
+    const e = r.edge;
+    const pace = e.kind === 'entry' ? 34 : e.path.len / e.data.seconds;
+    const gap = progress(r) - myProg; // + means rival is behind
+    const rubber = gap > 120 ? 1.1 : gap < -200 ? 0.9 : 1;
+    r.v += (pace * r.skill * rubber - r.v) * (1 - Math.exp(-dt * 0.8));
+    r.s += r.v * dt;
+    sampleFrame(e.path, Math.min(r.s, e.path.len), fr);
+    // steer for the gap of the next spinner, else hold the floor
+    let tgt = r.lane ?? 0;
+    for (const g of e.gates || []) if (g.s > r.s && g.s - r.s < 80) { tgt = wrap(g.th0 + g.w * (S.t + (g.s - r.s) / r.v)); break; }
+    let steer = Math.max(-1, Math.min(1, wrap(tgt - r.th) * 1.5 - r.om * 0.3));
+    if (r.ko > 0) { r.ko -= dt; r.v = Math.min(r.v, pace * 0.35); steer = 0; }
+    if (!(e.air && r.s > e.air[0] && r.s < e.air[1])) lateral(r, r.v, steer, dt);
+    r.th = wrap(r.th);
+    if (r.s >= e.path.len) {
+      const node = L.nodes[e.to];
+      if (node.to) { r.done = true; r.time = S.levelTime; r.mesh.visible = false; continue; }
+      const opts = L.out[e.to];
+      r.edge = L.edges[opts[Math.floor(Math.random() * opts.length)]];
+      r.s -= e.path.len;
+    }
+  }
+  for (let i = 0; i < rivals.length; i++) for (let j = i + 1; j < rivals.length; j++) {
+    const a = rivals[i], b = rivals[j];
+    if (a.done || b.done || a.edge !== b.edge) continue;
+    collidePair({ o: a, v: a.v }, { o: b, v: b.v }, dt);
+  }
+  if (split > 1) {
+    // everyone's place among all riders (finished humans keep theirs)
+    const pr = hs.map((h) => (h.done ? -1e6 + h.time : progress({ edge: h.edge, s: h.s, done: false })));
+    hs.forEach((h, i) => {
+      if (h.done) return;
+      let place = 1;
+      for (const r of rivals) if (!r.off && progress(r) < pr[i]) place++;
+      pr.forEach((q, j) => { if (j !== i && q < pr[i]) place++; });
+      h.place = place;
+    });
+    return;
+  }
+  let place = 1;
+  for (const r of rivals) if (progress(r) < myProg) place++;
+  S.place = place;
+}
+
+// knocked off: the rider flies up out of the tube, flips and drops back in
+function koPose(o, mesh, dt) {
+  const b = mesh.userData.body; if (!b) return;
+  if (b.userData.y0 == null) { b.userData.y0 = b.position.y; b.userData.z0 = b.position.z; }
+  if (o.ko > 0) {
+    o.koT = (o.koT || 0) + dt;
+    const u = Math.min(1, o.koT / 1.4), h = Math.sin(Math.PI * u);
+    b.position.y = b.userData.y0 + 2.2 * h; b.position.z = b.userData.z0 + 1.5 * h;
+    b.rotation.x = -Math.PI * 2 * u;
+  } else if (b.rotation.x !== 0 || b.position.y !== b.userData.y0) {
+    b.position.y = b.userData.y0; b.position.z = b.userData.z0; b.rotation.x = 0; o.koT = 0;
+  }
+}
+
+function poseRival(r) {
+  if (r.done || !r.edge) return;
+  sampleFrame(r.edge.path, Math.min(r.s, r.edge.path.len), fr);
+  surfaceOffset(fr, r.th, R - 0.15, off);
+  rUp.copy(off).normalize().negate();
+  rRight.crossVectors(fr.tan, rUp).normalize();
+  negT.copy(fr.tan).negate();
+  basis.makeBasis(rRight, rUp, negT);
+  r.mesh.quaternion.setFromRotationMatrix(basis);
+  r.mesh.position.copy(fr.pos).add(off);
+  if (r.wobA > 0.01) { r.mesh.rotateZ(r.wobA * Math.sin(S.t * 20 + r.s)); r.wobA *= 0.93; }
+  koPose(r, r.mesh, 1 / 60);
+}
+
+function finishLevel(node) {
+  if (!S.auto) celebrate(4);
+  if (split > 1) { partyFinish(node); return; }
+  if (S.zone) {
+    if (!S.auto) {
+      const place = 1 + rivals.filter((r) => r.done).length;
+      addScore(250 * S.zone + [0, 500, 250, 100, 0][place]);
+      if (S.score > (save.endlessBest || 0)) { save.endlessBest = S.score; save.endlessZone = S.zone + 1; persist(); }
+      hud.pop(`ZONE ${S.zone + 1}`, '#7ff6ff');
+    }
+    startWarp(node.to); return;
+  }
+  if (!S.auto) {
+    const place = 1 + rivals.filter((r) => r.done).length;
+    const bonus = [0, 1000, 500, 250, 0][place];
+    addScore(bonus);
+    if (place === 1) { save.wins[S.level.data.id] = true; persist(); }
+    hud.results({ level: S.level.data, place, time: S.levelTime, bonus, next: park.levels.find((l) => l.id === node.to).name });
+  }
+  startWarp(node.to);
+}
+
+// split screen: each human finishes on their own; the warp waits for everyone
+// (or 25 s after the first one home)
+function partyFinish(node) {
+  if (S.done) return;
+  const place = 1 + rivals.filter((r) => r.done && !r.off).length + humans().filter((h) => h !== S && h.done).length;
+  S.done = true; S.time = S.levelTime; S.place = place; S.v = 0; S.boost = 0; S.options = null;
+  player.visible = false;
+  const bonus = S.zone ? 250 * S.zone + [0, 500, 250, 100, 0, 0, 0, 0][place] : [0, 1000, 500, 250, 100, 0, 0, 0][place];
+  addScore(bonus);
+  if (place === 1 && !S.zone) { save.wins[S.level.data.id] = true; persist(); }
+  hud.results({ place, time: S.levelTime, bonus });
+  S.partyNext = node.to;
+  if (S.partyEnd == null) S.partyEnd = S.levelTime + 25;
+}
+function partyCheck() {
+  if (S.warp || S.partyEnd == null) return;
+  const hs = humans();
+  if (hs.every((h) => h.done) || S.levelTime > S.partyEnd) {
+    S.partyEnd = null;
+    if (S.zone) hud.pop(`ZONE ${S.zone + 1}`, '#7ff6ff');
+    startWarp(S.partyNext);
+  }
+}
+function startWarp(to) { S.warp = { t: 0, to, switched: false }; audio.warp(); }
+function updateWarp(dt) {
+  const w = S.warp;
+  w.t += dt;
+  S.s += (S.v + S.boost) * dt;
+  const o = w.t < 0.7 ? w.t / 0.7 : Math.max(0, 1 - (w.t - 0.9) / 0.8);
+  fade.material.opacity = split > 1 ? 0 : o;
+  if (split > 1) splitFade.style.opacity = o;
+  if (!w.switched && w.t > 0.8) { w.switched = true; enterLevel(w.to); startEdge(S.level.entry); }
+  if (w.t > 1.7) { S.warp = null; fade.material.opacity = 0; splitFade.style.opacity = 0; }
+}
+
+// ---------------------------------------------------------------- freefall
+// On a launch slide the tube bursts open: you fly free on a big arc through
+// space and drop into the catch tube exactly on a downbeat, where the music
+// slams back in. S.freefall = { phase: 'burst' | 'fall' | 'catch', t, u } is
+// the hook for the visuals.
+const ffA = newFrame(), ffB = newFrame();
+let ffOwner = 0;
+function startFreefall(e) {
+  const s0 = S.s, s1 = e.air[1];
+  sampleFrame(e.path, s0, ffA); sampleFrame(e.path, s1, ffB);
+  // land on a bar line at least ~2.8 s away
+  let D = 3.2;
+  if (!S.auto && BEAT.bpm) {
+    const spb = 60 / BEAT.bpm, minB = 2.8 / spb;
+    D = (Math.ceil((BEAT.t + minB) / 4) * 4 - BEAT.t) * spb;
+  }
+  const chord = ffA.pos.distanceTo(ffB.pos);
+  S.ff = {
+    t: 0, D, s0, s1, x: 0, xv: 0,
+    P0: ffA.pos.clone(), T0: ffA.tan.clone(), U0: ffA.up.clone(),
+    P1: ffB.pos.clone(), T1: ffB.tan.clone(), U1: ffB.up.clone(),
+    hump: 30 + chord * 0.22, L: chord * 1.1,
+  };
+  S.freefall = { phase: 'burst', t: 0, u: 0, D };
+  S.spin = 0; ffOwner = cur;
+  { const f = S.ff; ffx.start(f, (u, out, tan) => ffPoint(f, u, out, tan), S.level.pal, S.v + S.boost); }
+  if (!S.auto) {
+    music.freefall(true); audio.launch(D);
+    hud.pop('LAUNCH!', '#7ff6ff');
+    burst(['#bff6ff', '#ffffff', '#7ff6ff'], 220, 22); flash = 0.45; S.shake = 0.6;
+  }
+}
+const _h = new THREE.Vector3(), _ht = new THREE.Vector3();
+// cubic Hermite from launch to catch, lifted by a hump
+function ffPoint(f, u, out, tan) {
+  const u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+  out.copy(f.P0).multiplyScalar(h00).addScaledVector(f.T0, h10 * f.L).addScaledVector(f.P1, h01).addScaledVector(f.T1, h11 * f.L);
+  out.y += f.hump * 4 * u * (1 - u);
+  if (tan) {
+    const d00 = 6 * u2 - 6 * u, d10 = 3 * u2 - 4 * u + 1, d01 = -6 * u2 + 6 * u, d11 = 3 * u2 - 2 * u;
+    tan.copy(f.P0).multiplyScalar(d00).addScaledVector(f.T0, d10 * f.L).addScaledVector(f.P1, d01).addScaledVector(f.T1, d11 * f.L);
+    tan.y += f.hump * 4 * (1 - 2 * u);
+    tan.normalize();
+  }
+  return out;
+}
+function stepFreefall(dt, inp) {
+  const f = S.ff;
+  f.t += dt;
+  const u = Math.min(1, f.t / f.D);
+  S.s = f.s0 + (f.s1 - f.s0) * u;
+  S.edgeTime += dt; if (split === 1) S.levelTime += dt;
+  S.boost *= Math.exp(-dt * 0.6);
+  if (S.hypeOn > 0) S.hypeOn -= dt;
+  // steer drifts you sideways (eased back in for the catch) and spins you
+  f.xv += (inp.steer * 26 - f.xv) * Math.min(1, dt * 3);
+  f.x = (f.x + f.xv * dt) * (1 - u * u * 0.08);
+  S.spin += inp.steer * dt * 5;
+  S.om *= Math.exp(-dt * 2); S.th *= Math.exp(-dt * 1.5);
+  S.freefall.t = f.t; S.freefall.u = u;
+  S.freefall.phase = f.t < 0.45 ? 'burst' : 'fall';
+  if (u >= 1) endFreefall();
+}
+function endFreefall() {
+  const f = S.ff; S.ff = null;
+  S.s = f.s1 + 0.5; S.th = 0; S.om = 0;
+  S.freefall = { phase: 'catch', t: 0, u: 1, D: f.D };
+  ffx.catch(f);
+  const ffo = S.freefall, who = cur;
+  setTimeout(() => {
+    if (who === cur || !players[who]) { if (S.freefall === ffo) S.freefall = null; }
+    else if (players[who].st.freefall === ffo) players[who].st.freefall = null;
+  }, 600);
+  if (S.auto) return;
+  music.freefall(false); audio.catch();
+  S.heat = Math.max(S.heat || 0, 0.65);
+  const spins = Math.floor(Math.abs(S.spin) / Math.PI + 0.25); S.spin = 0;
+  addScore(500 + 150 * spins); bumpCombo(2 + spins * 0.5, 0.35);
+  hud.pop(spins ? `CAUGHT IT! ${spins * 180}°` : 'CAUGHT IT!', '#ffd05e');
+  burst(PARTY, 260, 20); flash = 0.35; S.shake = 0.8; celebrate(4);
+}
+
+function poseRider(dt) {
+  const e = S.edge;
+  const s = S.s;
+  sampleFrame(e.path, Math.min(s, e.path.len), fr);
+  if (s > e.path.len) fr.pos.addScaledVector(fr.tan, s - e.path.len); // warp coast
+  if (S.ff) {
+    // flying free: ride the arc, up blends from the launch tube's to the catch tube's
+    const f = S.ff, u = Math.min(1, f.t / f.D);
+    ffPoint(f, u, fr.pos, fr.tan);
+    fr.up.copy(f.U0).lerp(f.U1, u * u * (3 - 2 * u));
+    fr.up.addScaledVector(fr.tan, -fr.up.dot(fr.tan)).normalize();
+    fr.right.crossVectors(fr.tan, fr.up).normalize();
+    fr.pos.addScaledVector(fr.right, f.x * Math.sin(Math.PI * u));
+  }
+  surfaceOffset(fr, S.th, R - 0.15, off);
+  rUp.copy(off).normalize().negate();
+  rRight.crossVectors(fr.tan, rUp).normalize();
+  negT.copy(fr.tan).negate();
+  basis.makeBasis(rRight, rUp, negT);
+  qT.setFromRotationMatrix(basis);
+  const pos = tmp.copy(fr.pos).add(off);
+  player.position.copy(pos);
+  player.quaternion.copy(qT);
+  if (S.spin) player.rotateY(S.spin);
+  if (S.wobA > 0.01) { player.rotateZ(S.wobA * Math.sin(S.t * 22)); S.wobA *= Math.exp(-dt * 4); }
+  koPose(S, player, dt);
+  const body = player.userData.body;
+  body.rotation.z += ((-S.steer * 0.35) - body.rotation.z) * Math.min(1, dt * 8);
+
+  if (!S.qInit) { S.q.copy(qT); S.qInit = true; }
+  const prev = S.q.clone();
+  S.q.slerp(qT, 1 - Math.exp(-dt * 9));
+  let qCam = S.q;
+  if (save.settings.roll === 'gentle' && rUp.y > -0.1) {
+    const fwd = fr.tan, wu = new THREE.Vector3(0, 1, 0).addScaledVector(fwd, -fwd.y);
+    if (wu.lengthSq() > 0.05) {
+      wu.normalize();
+      const rr = new THREE.Vector3().crossVectors(fwd, wu).normalize();
+      qL.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rr, wu, negT));
+      qCam = S.q.clone().slerp(qL, 0.65);
+    }
+  }
+  const turnRate = prev.angleTo(S.q) / Math.max(dt, 1e-3);
+  const vr = renderer.xr.isPresenting;
+  const wantVig = vr ? save.settings.vrVignette !== false : save.settings.comfort;
+  let vs = wantVig ? Math.min(1, Math.max(0, (turnRate - 0.5) / 2.0)) : 0;
+  vs = Math.max(vs, S.hypeOn > 0 ? 0.35 : 0, (1 - (S.ts ?? 1)) * (vr ? 0.6 : 1.1));
+  if (split > 1) vs = 0; // the vignette lives on player 1's camera only
+  if (cur === 0) {
+    vignette.material.uniforms.uC.value.set(S.hypeOn > 0 ? 0x5a1060 : (S.ts ?? 1) < 0.95 ? 0x06284a : 0x000000);
+    vignette.material.uniforms.uS.value += (vs - vignette.material.uniforms.uS.value) * Math.min(1, dt * 6);
+  }
+
+  if (window.__SS?.freeCam) { const c = window.__SS._look; if (c) { rig.position.set(c[0], c[1], c[2]); rig.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(rig.position, new THREE.Vector3(c[3], c[4], c[5]), new THREE.Vector3(0, 1, 0))); } return; }
+  const headUp = new THREE.Vector3(0, 1, 0).applyQuaternion(qCam);
+  rig.position.copy(pos).addScaledVector(headUp, 1.55);
+  rig.quaternion.copy(qCam);
+  const first = vr || (split === 1 && save.settings.view === 'first');
+  body.visible = !first;
+  if (!vr) {
+    S.shake = Math.max(0, S.shake - dt);
+    const sh = S.shake * 0.6;
+    if (first) camera.position.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0.15);
+    else if (split > 1) camera.position.set((Math.random() - 0.5) * sh, 2.1 + (Math.random() - 0.5) * sh, 6.6); // smaller views: sit closer
+    else camera.position.set((Math.random() - 0.5) * sh, 2.7 + (Math.random() - 0.5) * sh, 9.5);
+    camera.rotation.set(first ? 0 : -0.19, 0, 0);
+    if (!first) chaseCam(headUp);
+    const vel = S.v + S.boost + S.draft;
+    let fov = (first ? 78 : 70) + Math.max(0, Math.min(24, (vel - 25) * 0.45)) + (S.ff ? 14 * Math.sin(Math.PI * Math.min(1, S.ff.t / S.ff.D)) : 0) - (1 - (S.ts ?? 1)) * 12;
+    // portrait phones: keep the horizontal view wide enough to read the tube
+    if (camera.aspect > 2.4) fov -= 16; // letterbox-wide split views: keep the rider big
+    const fovT = camera.aspect < 1.2 ? Math.min(118, 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 1.2 / camera.aspect) * 180 / Math.PI) : fov;
+    camera.fov += (fovT - camera.fov) * Math.min(1, dt * 3);
+    camera.updateProjectionMatrix();
+  }
+}
+
+// Chase camera: 9.5 m back in the rider's frame cuts through the wall on tight
+// bends and loops, so pull it back inside the tube (nearest point on the
+// slide's axis, max radius R - 1.3) and aim it at the same spot ahead of the
+// rider. Identical to the plain offset when nothing is clipping.
+const _cw2 = new THREE.Vector3(), _ct = new THREE.Vector3(), _cv = new THREE.Vector3(), _cf = newFrame();
+function chaseCam(headUp) {
+  rig.updateMatrixWorld();
+  _ct.set(0, 0.43, -2.3).applyMatrix4(rig.matrixWorld);           // what the camera looks at
+  _cw2.copy(camera.position).applyMatrix4(rig.matrixWorld);       // where it wants to be
+  if (!S.ff && !S.warp && !(S.edge.air && S.s > S.edge.air[0] - 12 && S.s < S.edge.air[1] + 4)) {
+    let best = Infinity, bs = 0, be = S.edge;
+    const pe = S.prevEdge;
+    for (let d = -18; d <= 3; d += 1.5) {
+      let e = S.edge, s = S.s + d;
+      if (s < 0) { if (pe && pe.to === S.edge.from && S.level.edges.includes(pe)) { e = pe; s = pe.path.len + s; if (s < 0) continue; } else s = 0; }
+      sampleFrame(e.path, Math.min(s, e.path.len), _cf);
+      const dd = _cf.pos.distanceToSquared(_cw2);
+      if (dd < best) { best = dd; bs = s; be = e; }
+    }
+    sampleFrame(be.path, Math.min(bs, be.path.len), _cf);
+    _cv.copy(_cw2).sub(_cf.pos);
+    const along = _cv.dot(_cf.tan);
+    _cv.addScaledVector(_cf.tan, -along);
+    const r = _cv.length(), rMax = R - 1.3;
+    if (r > rMax) {
+      _cw2.copy(_cf.pos).addScaledVector(_cf.tan, along).addScaledVector(_cv, rMax / r);
+      S.camClamp = (S.camClamp || 0) + 1;
+    }
+  }
+  camera.position.copy(rig.worldToLocal(_cw2));
+  camera.up.copy(headUp);
+  camera.lookAt(_ct);
+}
+
+function updateStreaks(dt) {
+  const vel = S.v + S.boost + S.draft;
+  const a = streakGeo.attributes.position.array;
+  const e = S.edge, len = vel * 0.05 + 0.5;
+  const showIt = !S.warp && vel > 30;
+  streaks.material.opacity = showIt ? Math.min(0.6, (vel - 30) / 40) + (S.hypeOn > 0 ? 0.3 : 0) : 0;
+  streaks.material.color.set(S.hypeOn > 0 ? 0xff9bd4 : 0xbff6ff);
+  for (let i = 0; i < STREAKS; i++) {
+    const p = streakSeed[i];
+    p.s -= vel * dt * 0.6;
+    if (p.s < -10) { p.s += 90; p.th = Math.random() * Math.PI * 2; }
+    const sAt = Math.min(Math.max(S.s + p.s, 0), e.path.len);
+    sampleFrame(e.path, sAt, fr);
+    surfaceOffset(fr, p.th, p.r, off);
+    const x = fr.pos.x + off.x, y = fr.pos.y + off.y, z = fr.pos.z + off.z;
+    a[i * 6] = x; a[i * 6 + 1] = y; a[i * 6 + 2] = z;
+    a[i * 6 + 3] = x - fr.tan.x * len; a[i * 6 + 4] = y - fr.tan.y * len; a[i * 6 + 5] = z - fr.tan.z * len;
+  }
+  streakGeo.attributes.position.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- XR
+// session, controllers, hands, in-headset menu and haptics live in xr.js
+let xr = null; // created after the menus below exist
+async function enterVR() {
+  // split screen is a flat-screen mode: a headset rides solo
+  if (split > 1) endParty();
+  $('party').hidden = true;
+  try {
+    if (!(await xr.enter())) return;
+    hud.setVR(true);
+    show(null);
+    if (S.mode === 'ride') pause(true); // continue from the in-headset pause menu
+  } catch (err) { hud.pop('VR unavailable', '#ff8a8a'); }
+}
+function readXR(dt) { xr.update(dt); }
+
+// ---------------------------------------------------------------- menus
+const $ = (id) => document.getElementById(id);
+$('title-art').style.backgroundImage = `url(${titleArt})`;
+
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function refreshMenus() {
+  const ridden = Object.keys(save.ridden).length, stars = Object.keys(save.stars).length;
+  const eb = save.endlessBest ? ` · endless best ${save.endlessBest.toLocaleString()} (zone ${save.endlessZone})` : '';
+  document.querySelectorAll('.stats').forEach((el) => { el.textContent = ridden ? `${ridden} of 45 slides ridden · ${stars} ★${eb}` : eb.slice(3); });
+  document.querySelectorAll('[data-setting]').forEach((b) => {
+    const k = b.dataset.setting, v = save.settings[k];
+    const [ic, name, val, on] = { view: ['🎥', 'Camera', v === 'first' ? 'First person' : 'Chase', true], comfort: ['🌀', 'Comfort vignette', v ? 'On' : 'Off', !!v],
+      roll: ['↻', 'Camera roll', v === 'full' ? 'Full' : 'Gentle', v === 'full'], muted: ['🔊', 'Sound', v ? 'Off' : 'On', !v] }[k];
+    b.innerHTML = `<span class="ic">${ic}</span><span class="nm">${name}</span><b class="${on ? 'on' : ''}">${val}</b>`;
+  });
+  // pause header: where you are and how it's going
+  if (S.level && $('pause-sub')) {
+    const L = S.level.data, ord = ['', '1st', '2nd', '3rd', '4th'][S.place] || '';
+    $('pause-sub').innerHTML = `<span class="lv" style="--c:${L.color}">${S.zone ? `Endless · Zone ${S.zone}` : esc(L.name)}</span>`
+      + `<span class="st"><b>${ord}</b><small>place</small></span><span class="st"><b>${(S.score || 0).toLocaleString()}</b><small>score</small></span>`
+      + `<span class="st"><b>×${Math.floor(S.combo || 1)}</b><small>combo</small></span>`;
+  }
+}
+function show(id) {
+  for (const s of ['title', 'pause', 'help', 'credits', 'controls']) $(s).hidden = s !== id;
+  if (id === 'controls') menus.render();
+  menus.prompts();
+  // pads get a focused button on every screen
+  if (id && menus.device === 'pad') requestAnimationFrame(() => menus.list()[0]?.focus({ preventScroll: true }));
+}
+
+function startRide(levelId) {
+  audio.start();
+  touch.recenter();
+  // phones: go full screen and hold landscape when the browser allows it
+  if (!xr?.active && matchMedia('(pointer:coarse)').matches && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+  }
+  S.auto = false; S.mode = 'ride';
+  S.score = 0; S.combo = 1; S.hype = 0; S.hypeOn = 0; S.heat = 0;
+  show(null);
+  hud.show(true);
+  if (levelId) { enterLevel(levelId); startEdge(S.level.entry); S.v = 30; S.boost = 0; }
+  else music.play(`l${S.level.data.id}`);
+}
+function pause(p) {
+  if (S.mode === 'title') return;
+  S.mode = p ? 'paused' : 'ride';
+  show(p ? 'pause' : null);
+  if (!p) touch.recenter();
+  refreshMenus();
+}
+
+park.levels.forEach((L) => {
+  const b = document.createElement('button');
+  b.className = 'lvl'; b.style.setProperty('--c', L.color);
+  b.innerHTML = `<b>${L.id}</b><span>${L.name}</span>`;
+  b.onclick = () => startRide(L.id);
+  $('level-pick').appendChild(b);
+});
+$('credit-list').innerHTML = CREDITS.map((c) => `<li><b>${c.title}</b> · ${c.bpm} BPM<br><small>${c.where}</small></li>`).join('') + '<li><small>Original Space Slides soundtrack, made for this game. All rights owned by the project.</small></li>';
+$('play').onclick = () => startRide(1);
+$('endless').onclick = () => { S.endlessSeed = (Math.random() * 1e9) | 0; for (const k of Object.keys(levels)) if (isZone(k)) delete levels[k]; startRide('E1'); };
+$('resume').onclick = () => pause(false);
+$('quit').onclick = () => { endParty(); S.mode = 'title'; S.auto = true; show('title'); hud.show(false); music.play('title'); refreshMenus(); };
+document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { audio.start(); if (S.mode === 'title') music.play('title'); show(b.dataset.open); });
+document.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => show(S.mode === 'title' ? 'title' : 'pause'));
+document.querySelectorAll('[data-setting]').forEach((b) => b.onclick = () => {
+  const k = b.dataset.setting;
+  if (k === 'view') save.settings.view = save.settings.view === 'first' ? 'chase' : 'first';
+  if (k === 'comfort') save.settings.comfort = !save.settings.comfort;
+  if (k === 'roll') save.settings.roll = save.settings.roll === 'full' ? 'gentle' : 'full';
+  if (k === 'muted') { save.settings.muted = !save.settings.muted; audio.setMuted(save.settings.muted); music.setMuted(save.settings.muted); }
+  persist(); refreshMenus();
+});
+// leaving the tab / app pauses the ride
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'ride' && !S.auto) pause(true); });
+$('pausebtn').onclick = () => pause(true);
+function toggleMap() { const on = holo.toggle(); audio.choose?.(); if (on) audio.duck?.(0.35, 0.2); }
+const mapHint = $('maphint');
+// drag to spin the open globe; tap the little globe to open it
+let mapDrag = null;
+addEventListener('pointerdown', (e) => {
+  if (S.mode !== 'ride' || S.auto) return;
+  const sc = holo.screen;
+  if (!holo.expanded && sc && Math.hypot(e.clientX - sc.x, e.clientY - sc.y) < sc.r + 12) { toggleMap(); e.stopPropagation(); return; }
+  if (holo.expanded) mapDrag = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
+}, { capture: true });
+addEventListener('pointermove', (e) => {
+  if (!mapDrag) return;
+  const dx = e.clientX - mapDrag.x, dy = e.clientY - mapDrag.y;
+  mapDrag.moved += Math.abs(dx) + Math.abs(dy); mapDrag.x = e.clientX; mapDrag.y = e.clientY;
+  holo.rotate(dx * 0.008, dy * 0.006);
+});
+addEventListener('pointerup', () => { if (mapDrag && mapDrag.moved < 8 && performance.now() - mapDrag.t < 300) toggleMap(); mapDrag = null; });
+// first interaction anywhere starts the title music
+addEventListener('pointerdown', () => { if (S.mode === 'title' && !music.key) { audio.start(); music.play('title'); } }, { once: true });
+xr = new XRPlay({
+  renderer, rig, camera, S, input, hud, settings: save.settings, persist,
+  actions: {
+    startRide, pause: () => pause(true), resume: () => pause(false), blur: () => { if (S.mode === 'ride' && !S.auto) pause(true); },
+    levels: () => park.levels, endless: () => $('endless').onclick(), quit: () => $('quit').onclick(),
+    toggleMap: () => { if (!holo.expanded) toggleMap(); },
+    toggleMute: () => document.querySelector('[data-setting="muted"]').onclick(),
+    onExit: () => { hud.setVR(false); camera.position.set(0, 0, 0); show(S.mode === 'title' ? 'title' : S.mode === 'paused' ? 'pause' : null); },
+  },
+});
+{ // gameplay rumble also buzzes the VR controllers
+  const padRumble = pads.rumble.bind(pads);
+  pads.rumble = (st, wk, ms) => { padRumble(st, wk, ms); xr.rumble(st, wk, ms); };
+}
+const vrButtons = document.querySelectorAll('.vr-btn');
+xr.supported().then((ok) => vrButtons.forEach((b) => { b.hidden = !ok; b.onclick = enterVR; }));
+refreshMenus();
+
+
+// ---------------------------------------------------------------- party (local split screen)
+// Join screen: every pad presses A to join, the keyboard presses Enter/Space.
+// Up to 4 players, each with their own view, HUD, minimap and rumble.
+const pvroot = $('pvroot'), splitFade = $('splitfade');
+const PARTY_LEVELS = [...park.levels.map((l) => ({ id: l.id, name: l.name, color: l.color })), { id: 'E1', name: 'Endless ∞', color: '#7ff6ff' }];
+const lobby = { slots: [], prev: {}, lvl: 0 };
+let soloMesh = null;
+function openParty() {
+  audio.start(); if (!music.key) music.play('title');
+  lobby.slots = []; lobby.prev = {};
+  for (const g of navigator.getGamepads?.() || []) if (g) lobby.prev[g.index] = g.buttons.map((b) => b.pressed); // no instant join from the click
+  $('title').hidden = true; $('party').hidden = false;
+  renderLobby();
+}
+function closeParty() { $('party').hidden = true; show('title'); }
+function padName(g) { const id = (g?.id || '').toLowerCase(); return /dualsense|dualshock|playstation|054c/.test(id) ? 'PlayStation pad' : /switch|057e/.test(id) ? 'Switch pad' : /xbox|xinput|045e/.test(id) ? 'Xbox pad' : 'Gamepad'; }
+function renderLobby() {
+  const L = PARTY_LEVELS[lobby.lvl];
+  $('party-slots').innerHTML = [0, 1, 2, 3].map((i) => {
+    const sl = lobby.slots[i];
+    if (!sl) return `<div class="pslot empty"><b>P${i + 1}</b><span>${i === lobby.slots.length ? 'Press <kbd>A</kbd> on a pad<br>or <kbd>Enter</kbd> on the keyboard' : ''}</span></div>`;
+    return `<div class="pslot in" style="--pc:${P_COLORS[i]}"><b>P${i + 1}</b><span>${sl.kind === 'keys' ? 'Keyboard' : esc(sl.name)}</span><small>${sl.kind === 'keys' ? 'Esc to leave' : 'B to leave'}</small></div>`;
+  }).join('');
+  $('party-level').innerHTML = `<span style="--c:${L.color}">${esc(L.name)}</span>`;
+  const ok = lobby.slots.length >= 2;
+  $('party-go').disabled = !ok;
+  $('party-go').textContent = ok ? `Ride with ${lobby.slots.length} ▶` : 'Need 2 players';
+}
+function lobbyLevel(d) { lobby.lvl = (lobby.lvl + d + PARTY_LEVELS.length) % PARTY_LEVELS.length; audio.choose?.(); renderLobby(); }
+function lobbyJoin(sl) {
+  if (lobby.slots.length >= 4) return;
+  lobby.slots.push(sl); audio.pickup?.(4); renderLobby();
+  if (sl.kind === 'pad') { const r = new Pads(save.settings, sl.index); r.pick(); r.rumble(0.5, 0.5, 160); }
+}
+function lobbyTick() {
+  const has = (f) => lobby.slots.findIndex(f);
+  for (const g of navigator.getGamepads?.() || []) {
+    if (!g || !g.connected) continue;
+    const prev = lobby.prev[g.index] || [], now = g.buttons.map((b) => b.pressed);
+    lobby.prev[g.index] = now;
+    const hit = (i) => now[i] && !prev[i];
+    const at = has((x) => x.kind === 'pad' && x.index === g.index);
+    if (hit(0)) { if (at < 0) lobbyJoin({ kind: 'pad', index: g.index, name: padName(g) }); else if (at === 0 && lobby.slots.length >= 2) return partyGo(); }
+    if (hit(9) && at >= 0 && lobby.slots.length >= 2) return partyGo();
+    if (hit(1)) { if (at >= 0) { lobby.slots.splice(at, 1); renderLobby(); } else if (!lobby.slots.length) return closeParty(); }
+    if (hit(14)) lobbyLevel(-1); if (hit(15)) lobbyLevel(1);
+    const ax = g.axes[0] || 0, fl = Math.abs(ax) > 0.6;
+    if (fl && !lobby['fx' + g.index]) lobbyLevel(Math.sign(ax));
+    lobby['fx' + g.index] = fl;
+  }
+  const kAt = has((x) => x.kind === 'keys');
+  if (kAt < 0 && (input.take('Space') || input.take('Enter'))) lobbyJoin({ kind: 'keys' });
+  if (input.take('Enter') && kAt >= 0 && lobby.slots.length >= 2) return partyGo();
+  if (input.take('ArrowLeft') || input.take('KeyA')) lobbyLevel(-1);
+  if (input.take('ArrowRight') || input.take('KeyD')) lobbyLevel(1);
+  if (input.take('Escape')) { if (kAt >= 0) { lobby.slots.splice(kAt, 1); renderLobby(); } else closeParty(); }
+}
+function partyGo() {
+  if (lobby.slots.length < 2) return;
+  $('party').hidden = true;
+  startParty(lobby.slots.slice(), PARTY_LEVELS[lobby.lvl].id);
+}
+function startParty(slots, levelId) {
+  endParty();
+  swapTo(0);
+  const n = Math.min(4, slots.length);
+  split = n;
+  const reader = (sl) => { if (sl.kind !== 'pad') return null; const r = new Pads(save.settings, sl.index); r.pick(); r.poll(); return r; };
+  Object.assign(players[0], { kind: slots[0].kind, pad: reader(slots[0]), hud: new PlayerHUD(0, pvroot) });
+  hud = players[0].hud;
+  // player 1 gets a tube in their party colour; the solo rider waits off stage
+  soloMesh = player; soloMesh.visible = false;
+  player = makeRider({ tubeColor: P_TUBES[0] }); scene.add(player);
+  players[0].mesh = player; S.mesh = player;
+  for (let i = 1; i < n; i++) {
+    const mesh = makeRider({ tubeColor: P_TUBES[i] });
+    scene.add(mesh);
+    const cam = new THREE.PerspectiveCamera(74, 1, 0.1, 14000), rg = new THREE.Group();
+    rg.add(cam); scene.add(rg);
+    players.push({ st: {}, mesh, rig: rg, camera: cam, hud: new PlayerHUD(i, pvroot), pad: reader(slots[i]), kind: slots[i].kind });
+  }
+  mainHud.show(false);
+  pvroot.hidden = false; document.body.classList.add('split');
+  pvroot.classList.toggle('p3', n === 3);
+  // 4 views: fewer pixels per view, so cap the resolution to keep it smooth
+  perf.maxSolo = perf.maxSolo ?? perf.max;
+  perf.max = Math.min(perf.maxSolo, n > 2 ? 1 : 1.25);
+  perf.pr = Math.min(perf.pr, perf.max); renderer.setPixelRatio(perf.pr); renderer.setSize(innerWidth, innerHeight);
+  if (levelId === 'E1') { S.endlessSeed = (Math.random() * 1e9) | 0; for (const k of Object.keys(levels)) if (isZone(k)) delete levels[k]; }
+  startRide(levelId);
+  mainHud.show(false);
+}
+function endParty() {
+  if (players.length === 1 && split === 1) return;
+  swapTo(0);
+  for (let i = 1; i < players.length; i++) { scene.remove(players[i].mesh); scene.remove(players[i].rig); players[i].hud.remove(); }
+  if (players[0].hud !== mainHud) players[0].hud.remove();
+  if (soloMesh) { scene.remove(player); player = soloMesh; soloMesh = null; players[0].mesh = player; S.mesh = player; }
+  Object.assign(players[0], { hud: mainHud, pad: null, kind: 'all' });
+  hud = mainHud; players.length = 1; split = 1;
+  rivals.forEach((r) => { if (r.off) { r.off = false; r.done = false; r.mesh.visible = true; } });
+  player.visible = true; S.done = false; S.partyEnd = null;
+  pvroot.hidden = true; pvroot.classList.remove('p3'); document.body.classList.remove('split');
+  splitFade.style.opacity = 0; ovLabel.hidden = true;
+  if (perf.maxSolo != null) { perf.max = perf.maxSolo; perf.maxSolo = null; }
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  streaks.visible = true;
+}
+$('party-open').onclick = openParty;
+$('party-back').onclick = closeParty;
+$('party-go').onclick = partyGo;
+$('party-prev').onclick = () => lobbyLevel(-1);
+$('party-next').onclick = () => lobbyLevel(1);
+
+const ZERO_IN = { steer: 0, tuck: 0, brake: 0, hype: 0, slow: 0 };
+const ovCam = new THREE.PerspectiveCamera(60, 1, 0.5, 14000), ovLabel = $('ovlabel');
+const _ovT = new THREE.Vector3();
+const hexCol = (c) => `#${new THREE.Color(c).getHexString()}`;
+function splitFrame(dt, rdt, draw) {
+  const n = players.length;
+  for (const p of players) p.pad?.poll();
+  const startHit = players.some((p) => p.pad && p.pad.index !== pads.index && (p.pad.hit(9) || p.pad.hit(16)));
+  if (startHit) { if (S.mode === 'ride') pause(true); else if (S.mode === 'paused' && !$('pause').hidden) pause(false); }
+  const riding = S.mode === 'ride' && !S.auto;
+  const inps = players.map((p) => (!riding ? ZERO_IN : p.kind === 'keys' ? input.readKeys() : (p.pad?.read() || ZERO_IN)));
+  const fires = players.map((p) => riding && (p.kind === 'keys' ? input.take('KeyF') : !!p.pad?.actHit('cannon')));
+  players.forEach((p, i) => { if (i === 0) S.steer = inps[0].steer; else p.st.steer = inps[i].steer; });
+  // slow-mo: anyone can hold it (their own meter); the whole world slows for everyone
+  const hs = humans();
+  let wantSlow = false;
+  hs.forEach((h, i) => {
+    const w = riding && inps[i].slow && (h.slowM ?? 1) > 0.03 && !S.warp && !h.done;
+    h.slowM = Math.max(0, Math.min(1, (h.slowM ?? 1) + (w ? -rdt / 3.5 : riding ? rdt / 25 : 0)));
+    if (w) wantSlow = true;
+  });
+  const tsT = wantSlow ? 0.4 : 1;
+  S.ts = (S.ts ?? 1) + (tsT - (S.ts ?? 1)) * Math.min(1, rdt * 8);
+  if (Math.abs(S.ts - tsT) < 0.01) S.ts = tsT;
+  if (wantSlow !== !!S.slowWas) { S.slowWas = wantSlow; if (wantSlow) audio.slowIn?.(); else audio.slowOut?.(); }
+  music.setRate(S.mode === 'ride' ? Math.round(S.ts * 50) / 50 : 1);
+  if (audio.ctx) audio.setSlow((1 - S.ts) / 0.6);
+  dt *= S.ts;
+  S.t += dt;
+  if (riding) players.forEach((p, i) => withPlayer(i, () => { S.ammo = Math.min(AMMO_MAX, (S.ammo ?? AMMO_MAX) + dt / AMMO_REFILL); if (fires[i] && !S.done) fireCannon(S); }));
+  touch.fire = false;
+  music.update(dt);
+  if (riding) {
+    // the music follows whoever is on the hottest streak
+    const c = Math.max(...hs.map((h) => h.combo || 1));
+    S.heat = Math.max((c - 1) / 7, (S.heat || 0) - dt * 0.035, S.zone ? Math.min(0.5, 0.1 * S.zone) : 0);
+    music.setIntensity(S.heat, hs.some((h) => h.hypeOn > 0));
+  } else music.setIntensity(1);
+  MU.uHype.value += ((hs.some((h) => h.hypeOn > 0) ? 1 : 0) - MU.uHype.value) * Math.min(1, dt * 4);
+  if (S.mode !== 'paused') {
+    if (S.warp) { for (let i = 1; i < n; i++) withPlayer(i, () => { S.s += (S.v + S.boost) * dt; }); updateWarp(dt); }
+    else {
+      S.levelTime += dt;
+      for (let k = 0; k < 3 && !S.warp; k++) for (let i = 0; i < n; i++) withPlayer(i, () => { if (!S.done) step(dt / 3, inps[i]); });
+      if (!S.warp) { stepRivals(dt); rivalCannons(dt); stepShots(dt); partyCheck(); }
+    }
+    updateNPCs(S.level, dt, S.t);
+    if (riding) { const lead = hs.reduce((a, h) => ((h.v + h.boost) > (a.v + a.boost) && !h.done ? h : a), hs[0]); audio.setSpeed(lead.v + lead.boost, lead.air); }
+  }
+  const W = innerWidth, H = innerHeight, rects = layout(n, W, H);
+  players.forEach((p, i) => { p.camera.aspect = rects[i].w / rects[i].h; });
+  for (let i = n - 1; i >= 0; i--) withPlayer(i, () => poseRider(dt));
+  rivals.forEach(poseRival);
+  streaks.visible = false;
+  const L = S.level;
+  for (const m of L.mats) if (m.uniforms?.uTime) m.uniforms.uTime.value = S.t;
+  for (const g of L.spinners) g.rot.rotation.z = g.th0 + g.w * S.t - Math.PI / 2;
+  const pulse = 1 + BEAT.pulse * 0.35;
+  for (const h of hs) for (const hp of h.edge?.hoops || []) hp.mesh.scale.setScalar(pulse);
+  L.hoopMat.color.setHSL(0.5 + BEAT.pulse * 0.1, 1, 0.6 + BEAT.pulse * 0.3);
+  L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
+  updateCuts(dt);
+  updateFX(dt);
+  // HUDs + minimaps
+  const dots = [...hs.map((h, j) => ({ edge: h.edge, s: h.s, done: h.done, mapColor: P_COLORS[j], j })),
+    ...rivals.filter((r) => !r.off).map((r) => ({ edge: r.edge, s: r.s, done: r.done, mapColor: hexCol(r.color) }))];
+  players.forEach((p, i) => {
+    p.hud.place(rects[i], H);
+    for (const d of dots) d.me = d.j === i;
+    p.hud.update(i === 0 ? S : p.st, dt, dots);
+  });
+  holo.root.visible = false;
+  if (holo.expanded) holo.toggle(false);
+  mapHint.hidden = true;
+  input.endFrame();
+  if (!draw) return;
+  // the 4th quarter in a 3-player game: a slow orbit around the leader
+  const ov = n === 3 ? rects[3] : null;
+  ovLabel.hidden = !ov;
+  renderer.setScissorTest(true);
+  const pr = renderer.getPixelRatio();
+  const views = players.map((p, i) => ({ i, r: rects[i] }));
+  if (ov) views.push({ i: -1, r: ov });
+  for (const v of views) {
+    const { r } = v;
+    renderer.setViewport(r.x, r.y, r.w, r.h); renderer.setScissor(r.x, r.y, r.w, r.h);
+    const draw1 = () => {
+      const px = r.h * pr / (2 * Math.tan(camera.fov * Math.PI / 360));
+      particles.mat.uniforms.uPx.value = px; dust.material.uniforms.uPx.value = px;
+      const cw = camWorld();
+      for (const u of L.updaters) u(S.t, cw);
+      renderer.render(scene, camera);
+    };
+    if (v.i >= 0) withPlayer(v.i, draw1);
+    else {
+      let li = 0; hs.forEach((h, j) => { if (h.place < hs[li].place) li = j; });
+      const lm = players[li].mesh;
+      _ovT.set(Math.sin(S.t * 0.12) * 70, 45, Math.cos(S.t * 0.12) * 70);
+      ovCam.position.copy(lm.position).add(_ovT); ovCam.lookAt(lm.position);
+      ovCam.aspect = r.w / r.h; ovCam.updateProjectionMatrix();
+      const was = camera; camera = ovCam; try { draw1(); } finally { camera = was; }
+      ovLabel.textContent = `P${li + 1} LEADS`; ovLabel.style.color = P_COLORS[li];
+    }
+  }
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
+}
+
+// ---------------------------------------------------------------- loop
+enterLevel(1);
+startEdge(S.level.edges[0]);
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20), true));
+function frame(dt, draw) {
+  const rdt = dt;
+  pads.poll();
+  readXR(dt);
+  const inMenu = menus.update(dt);
+  if (pads.hit(9) || pads.hit(16)) {
+    if (S.mode === 'ride' && !holo.expanded) pause(true);
+    else if (S.mode === 'paused' && !$('pause').hidden) pause(false);
+    else if (S.mode === 'title' && !$('title').hidden) startRide(1);
+  }
+  if ($('party').hidden && (input.take('Escape') || input.take('KeyP'))) { if (holo.expanded) holo.toggle(false); else if (!$('controls').hidden || !$('help').hidden || !$('credits').hidden) menus.back(); else pause(S.mode === 'ride'); }
+  if (S.mode === 'ride' && !inMenu && pads.actHit('camera')) { save.settings.view = save.settings.view === 'first' ? 'chase' : 'first'; persist(); }
+  if (S.mode === 'ride' && holo.expanded && pads.hit(1)) holo.toggle(false);
+  if (input.take('KeyC') && S.mode !== 'title') { save.settings.view = save.settings.view === 'first' ? 'chase' : 'first'; persist(); }
+  const mapOK = S.mode === 'ride' && !S.auto && split === 1;
+  if (!mapOK && holo.expanded) holo.toggle(false);
+  if ((input.take('KeyM') || input.take('Tab') || (input.xr.map && !S.xrMapWas) || (!inMenu && pads.actHit('map'))) && mapOK) toggleMap();
+  S.xrMapWas = input.xr.map;
+  if (!$('party').hidden) lobbyTick();
+  else if (input.take('Enter') && S.mode === 'title') startRide(1);
+  if (split > 1) { splitFrame(dt, rdt, draw); return; }
+
+  let inp = S.auto ? { steer: Math.sin(S.t * 0.6) * 0.5, tuck: 0, brake: 0, hype: 0 } : input.read();
+  if (holo.expanded) {
+    // map open: the ride holds still and steering spins the globe
+    holo.rotate(-inp.steer * dt * 2.2, (inp.brake - inp.tuck + (input.xr.tilt || 0)) * dt * 1.2);
+    inp = { steer: 0, tuck: 0, brake: 0, hype: 0 };
+  }
+  S.steer = inp.steer;
+  // ---- slow motion: hold to slow the world (and the music) down; the meter
+  // drains in ~3.5 s and refills slowly, and everyone slows, so races stay fair
+  const riding = S.mode === 'ride' && !S.auto && !holo.expanded;
+  const wantSlow = riding && inp.slow && (S.slowM ?? 1) > 0.03 && !S.warp;
+  S.slowM = Math.max(0, Math.min(1, (S.slowM ?? 1) + (wantSlow ? -rdt / 3.5 : riding ? rdt / 25 : 0)));
+  const vrNow = renderer.xr.isPresenting;
+  const tsT = wantSlow ? (vrNow ? 0.6 : 0.4) : 1;
+  S.ts = (S.ts ?? 1) + (tsT - (S.ts ?? 1)) * Math.min(1, rdt * (vrNow ? 4 : 8));
+  if (Math.abs(S.ts - tsT) < 0.01) S.ts = tsT;
+  if (wantSlow !== !!S.slowWas) { S.slowWas = wantSlow; if (wantSlow) audio.slowIn?.(); else audio.slowOut?.(); }
+  music.setRate(S.mode === 'ride' ? Math.round(S.ts * 50) / 50 : 1);
+  if (audio.ctx) audio.setSlow((1 - S.ts) / 0.6);
+  dt *= S.ts;
+  S.t += dt;
+  // ---- water cannon
+  if (riding) {
+    S.ammo = Math.min(AMMO_MAX, (S.ammo ?? AMMO_MAX) + dt / AMMO_REFILL);
+    if (input.take('KeyF') || (!inMenu && pads.actHit('cannon')) || touch.fire || (input.xr.cannon && !S.xrCannonWas)) fireCannon(S);
+  }
+  touch.fire = false;
+  music.update(dt);
+  // music heat: follows the combo up at once, cools off slowly, so layers
+  // don't drop out on a quiet stretch
+  if (S.mode === 'ride' && !S.auto) {
+    S.heat = Math.max((S.combo - 1) / 7, (S.heat || 0) - dt * 0.035, S.zone ? Math.min(0.5, 0.1 * S.zone) : 0);
+    music.setIntensity(S.heat, S.hypeOn > 0);
+  } else music.setIntensity(1);
+  MU.uHype.value += ((S.hypeOn > 0 ? 1 : 0) - MU.uHype.value) * Math.min(1, dt * 4);
+  if (S.mode !== 'paused' && !holo.expanded) {
+    if (S.warp) updateWarp(dt);
+    else {
+      const n = 3;
+      for (let i = 0; i < n; i++) { step(dt / n, inp); if (S.warp) break; }
+      if (!S.warp) { stepRivals(dt); if (!S.auto) { rivalCannons(dt); stepShots(dt); } }
+    }
+    updateNPCs(S.level, dt, S.t);
+    if (!S.auto) audio.setSpeed(S.v + S.boost, S.air);
+  }
+  poseRider(dt);
+  rivals.forEach(poseRival);
+  updateStreaks(dt);
+  const L = S.level;
+  for (const m of L.mats) if (m.uniforms?.uTime) m.uniforms.uTime.value = S.t;
+  for (const g of L.spinners) g.rot.rotation.z = g.th0 + g.w * S.t - Math.PI / 2;
+  const pulse = 1 + BEAT.pulse * 0.35;
+  for (const h of S.edge.hoops || []) h.mesh.scale.setScalar(pulse);
+  L.hoopMat.color.setHSL(0.5 + BEAT.pulse * 0.1, 1, 0.6 + BEAT.pulse * 0.3);
+  L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
+  const cw = camWorld();
+  for (const u of L.updaters) u(S.t, cw);
+  updateCuts(dt);
+  updateFX(dt);
+  hud.update(S, dt, rivals);
+  holo.root.visible = !S.auto && S.mode !== 'title';
+  holo.compact = menus.device === 'touch';
+  holo.attach(camera, rig, renderer.xr.isPresenting);
+  holo.update(dt, S, rivals, camera);
+  meters();
+  mapHint.hidden = !holo.expanded;
+  $('hud').classList.toggle('mapopen', holo.expanded);
+  input.endFrame();
+  if (draw) {
+    const vel = S.v + S.boost + S.draft;
+    post.render(Math.min(1, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.5 : 0)), flash);
+    holo.render(renderer);
+    if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
+  }
+}
+
+// ammo pips + slow-mo meter (DOM, touch buttons)
+const meterEl = { ammo: null, slow: null };
+function meters() {
+  if (!meterEl.ammo) { meterEl.ammo = $('ammo'); meterEl.slow = $('slowfill'); }
+  const a = Math.floor(S.ammo ?? AMMO_MAX), sm = S.slowM ?? 1;
+  if (meterEl.a !== a) { meterEl.a = a; meterEl.ammo.innerHTML = '<i></i>'.repeat(a) + '<i class="e"></i>'.repeat(AMMO_MAX - a); const t = $('tb-ammo'); if (t) t.textContent = a; }
+  const sq = Math.round(sm * 50) / 50;
+  if (meterEl.s !== sq) { meterEl.s = sq; meterEl.slow.style.width = `${sq * 100}%`; $('hud').style.setProperty('--slow', sq); }
+  $('hud').classList.toggle('slowing', (S.ts ?? 1) < 0.95);
+}
+
+function perfTick(dt) {
+  if (renderer.xr.isPresenting) return;
+  perf.ema += (dt - perf.ema) * 0.05;
+  perf.t += dt; perf.hold = Math.max(0, perf.hold - dt);
+  if (perf.t < 1.2) return;
+  perf.t = 0;
+  let pr = perf.pr;
+  if (perf.ema > 1 / 48 && pr > perf.min) { pr = Math.max(perf.min, pr - 0.15); perf.hold = 20; perf.good = 0; }
+  else if (perf.ema > 1 / 48 && (perf.slowAtMin += 1.2) > 6 && post.enabled) post.enabled = false; // last resort: bloom off
+  else if (perf.ema < 1 / 57) { perf.good += 1.2; if (perf.good > 6 && !perf.hold && pr < perf.max) { pr = Math.min(perf.max, pr + 0.1); perf.good = 0; } }
+  if (pr !== perf.pr) { perf.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); post.setSize(); }
+}
+
+// Through a fork, slides overlap each other for a while. Only the one you're
+// taking is drawn across that stretch; the others start at their doors.
+function updateCuts(dt) {
+  const L = S.level, e = S.edge, k = Math.min(1, dt * 7);
+  for (const x of L.allEdges) { x._ca = x.cutOut; x._cb = x.cutIn; }
+  const ahead = L.nodes[e.to];
+  if (split === 1 && ahead && !ahead.to && S.options) {
+    for (const x of L.allEdges) if (x.to === e.to && x !== e) x._cb = x.overlapIn;
+    S.options.forEach((o, i) => { if (i !== S.choice) o.edge._ca = o.edge.overlapOut; });
+  }
+  if (split === 1 && e.from && S.s < e.overlapOut + 40) {
+    for (const i of L.out[e.from]) { const x = L.edges[i]; if (x !== e) x._ca = x.overlapOut; }
+    for (const x of L.allEdges) if (x.to === e.from && x !== S.prevEdge) x._cb = x.overlapIn;
+  }
+  for (const x of L.allEdges) {
+    const u = x.mats[0].uniforms;
+    u.uCutA.value += (x._ca - u.uCutA.value) * k; u.uCutB.value += (x._cb - u.uCutB.value) * k;
+  }
+}
+
+// fireworks beside the track ahead: n shells
+function celebrate(n) {
+  const e = S.edge, L = S.level;
+  for (let i = 0; i < n; i++) {
+    sampleFrame(e.path, Math.min(e.path.len, S.s + 90 + Math.random() * 220), fr);
+    const a = Math.random() * Math.PI * 2, d = 45 + Math.random() * 90;
+    _pp.copy(fr.pos).addScaledVector(fr.right, Math.cos(a) * d).addScaledVector(fr.up, Math.sin(a) * d);
+    const cols = [L.pal.alt, L.pal.c3, L.pal.color, '#ffffff', '#ffd05e', '#ff6fd0'];
+    fireworks.launch(_pp, cols[Math.floor(Math.random() * 6)], cols[Math.floor(Math.random() * 6)], 35 + Math.random() * 45);
+  }
+}
+
+function updateFX(dt) {
+  const vel = S.v + S.boost + S.draft;
+  const px = renderer.getDrawingBufferSize(_sz).y / (2 * Math.tan(camera.fov * Math.PI / 360));
+  particles.mat.uniforms.uPx.value = px;
+  dust.material.uniforms.uPx.value = px; dust.material.uniforms.uTime.value = S.t;
+  S.level.sky.userData.stars.material.uniforms.uPx.value = Math.max(1, renderer.getPixelRatio());
+  RIDER.uRider.value.copy(player.position);
+  RIDER.uSpeed.value = vel;
+  flash = Math.max(0, flash - dt * 1.4);
+  // frame of the rider for spray and bursts
+  FWD.set(0, 0, -1).applyQuaternion(player.quaternion);
+  UPV.set(0, 1, 0).applyQuaternion(player.quaternion);
+  RGT.set(1, 0, 0).applyQuaternion(player.quaternion);
+  // wakes: tell each slide's water where the riders on it are
+  for (const x of S.level.allEdges) for (const w of x.mats[2].uniforms.uWake.value) w.x = -1e9;
+  {
+    let k = 0;
+    const wake = (o) => { if (k < 4 && o.edge?.mats && !o.done && !o.air) o.edge.mats[2].uniforms.uWake.value[k++].set(o.s, o.th); };
+    if (!S.warp) humans().forEach(wake);
+    rivals.forEach((r) => { if (!r.off) wake(r); });
+  }
+  if (split > 1) { for (let i = 1; i < players.length; i++) withPlayer(i, () => { if (!S.done) spray(dt); }); }
+  spray(dt);
+  if (S.mode !== 'paused') particles.update(dt);
+  fireworks.update(dt, px);
+  {
+    const fo = ffOwner < players.length ? ffOwner : 0;
+    withPlayer(fo, () => ffx.update(S.mode === 'paused' ? 0 : dt, S.ff ? Math.min(1, S.ff.t / S.ff.D) : 1, player.position, particles, S.edge.funnel));
+  }
+  // fireworks on the downbeat when the track is going off
+  if (BEAT.bar !== lastBar) {
+    lastBar = BEAT.bar;
+    if (S.mode !== 'paused' && !S.warp && BEAT.energy > 0.5) celebrate(BEAT.energy > 0.75 || S.hypeOn > 0 ? 2 : 1);
+  }
+}
+// water thrown up by the current rider
+function spray(dt) {
+  const vel = S.v + S.boost + S.draft;
+  if (S.mode !== 'paused' && !S.air && !S.warp && !S.done) {
+    // bow splash thrown forward and out, and a fine mist that hangs behind
+    const bn = Math.round(Math.min(1, vel / 40) * (2 + (S.boost > 4 ? 3 : 0)));
+    _pg.copy(UPV).multiplyScalar(-16);
+    for (let i = 0; i < bn; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      _pp.copy(player.position).addScaledVector(FWD, 1.0 + Math.random() * 0.4).addScaledVector(RGT, side * Math.random() * 0.6).addScaledVector(UPV, 0.1);
+      _pv.copy(FWD).multiplyScalar(vel * (0.9 + Math.random() * 0.15)).addScaledVector(RGT, side * (3 + Math.random() * 5)).addScaledVector(UPV, 1.5 + Math.random() * 3.5);
+      particles.emit(_pp, _pv, SPRAY, 0.12 + Math.random() * 0.22, 0.25 + Math.random() * 0.35, _pg);
+    }
+    if (Math.random() < Math.min(1, vel / 45)) {
+      _pp.copy(player.position).addScaledVector(FWD, -1.5).addScaledVector(UPV, 0.5 + Math.random() * 0.6).addScaledVector(RGT, (Math.random() - 0.5) * 1.6);
+      _pv.copy(FWD).multiplyScalar(vel * 0.25).addScaledVector(UPV, 0.8);
+      particles.emit(_pp, _pv, MIST, 1.3 + Math.random() * 1.2, 0.7 + Math.random() * 0.6);
+    }
+    // rooster tail and side spray, heavier when carving or boosting
+    const carve = Math.min(1, Math.abs(S.om) * 0.8), n = Math.round((2 + carve * 6 + (S.boost > 4 ? 4 : 0) + (S.hypeOn > 0 ? 5 : 0)) * Math.min(1, vel / 30));
+    _pg.copy(UPV).multiplyScalar(-14);
+    for (let i = 0; i < n; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      _pp.copy(player.position).addScaledVector(RGT, side * (0.7 + Math.random() * 0.5)).addScaledVector(FWD, -0.6 - Math.random() * 0.8).addScaledVector(UPV, 0.15);
+      _pv.copy(FWD).multiplyScalar(vel * (0.45 + Math.random() * 0.25)).addScaledVector(UPV, 2 + Math.random() * (5 + carve * 6)).addScaledVector(RGT, side * (1.5 + Math.random() * 4) - Math.sign(S.om) * carve * 5);
+      particles.emit(_pp, _pv, S.hypeOn > 0 ? _hc.setHSL(Math.random(), 1, 0.7) : SPRAY, 0.16 + Math.random() * 0.3, 0.35 + Math.random() * 0.5, _pg);
+    }
+  }
+}
+const _sz = new THREE.Vector2(), _hc = new THREE.Color();
+const MIST = new THREE.Color(0.1, 0.14, 0.16);
+
+const _cw = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+function camWorld() { camera.getWorldPosition(_cw.position); camera.getWorldQuaternion(_cw.quaternion); return _cw; }
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  post.setSize();
+});
+
+// test hook: run the ride headless for N seconds
+function sim(sec, auto = true) {
+  S.auto = auto; const log = [];
+  for (let t = 0; t < sec; t += 1 / 60) {
+    S.t += 1 / 60;
+    const before = S.edge;
+    if (S.warp) updateWarp(1 / 60); else { step(1 / 60, { steer: 0, tuck: 0, brake: 0, hype: 0 }); if (!S.warp) stepRivals(1 / 60); }
+    if (S.edge !== before) log.push(`${S.level.data.id}:${S.edge.data.name}:p${S.place}`);
+    if (!isFinite(S.s) || !isFinite(S.th)) return { error: 'NaN', log };
+  }
+  return { log };
+}
+window.__SS = { THREE, xr, sim, frame, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
