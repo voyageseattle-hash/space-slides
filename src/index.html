@@ -432,6 +432,25 @@ body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bo
 #ticks div{animation:tick 1.1s ease-out forwards}
 @keyframes tick{0%{opacity:0;transform:translateX(24px) scale(.8)}15%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
 @media (max-height:500px){#course{top:70px;font-size:18px}#level-card{bottom:120px}#ticks{font-size:16px}}
+/* pause: two columns, moulded buttons, nothing to scroll */
+.pausep{scrollbar-width:none;border-radius:28px!important;box-shadow:inset 0 2px 0 #ffffff40,inset 0 -4px 0 #0006,0 8px 0 #060b1e,0 34px 70px #000c,0 0 70px #59eafa30!important}
+.pausep::-webkit-scrollbar{display:none}
+.pausep .ghost{border:0;background:linear-gradient(180deg,#33477f,#1c2a58);box-shadow:inset 0 1px 0 #ffffff55,inset 0 -2px 0 #0004,0 4px 0 #0b1330,0 9px 16px #0007;transition:transform .1s,box-shadow .1s,filter .15s}
+.pausep .ghost:hover,.pausep .ghost:focus-visible{filter:brightness(1.22);transform:translateY(-2px)}
+.pausep .ghost:active{transform:translateY(4px);box-shadow:inset 0 2px 4px #0008,0 0 0 #0b1330}
+#pause-sub .st{background:#050b20b0;box-shadow:inset 0 3px 8px #000b,0 1px 0 #ffffff2a;border-color:#0000}
+#pause-map{box-shadow:inset 0 3px 10px #000c,0 1px 0 #ffffff2a}
+.pausep .grid2 .tog[data-setting=difficulty]{grid-column:1/-1}
+@media (min-width:820px){
+  .pausep{width:min(920px,94vw)!important;display:grid!important;grid-template-columns:1fr 1fr;column-gap:30px!important;align-items:center;transform:perspective(1400px) rotateX(3deg)}
+  .pausep .ph{grid-column:1;grid-row:1/span 6;margin:0}
+  .pausep>:not(.ph){grid-column:2}
+  .pausep .stats:empty{display:none}
+}
+.pausep .quit{text-align:center}.pausep .grid3 .ghost{white-space:nowrap;padding-inline:8px;font-size:15px}
+@media (max-height:520px) and (min-width:820px){.pausep{padding:12px 22px!important;gap:6px!important;max-height:96vh!important}.pausep .ghost{padding:5px 10px!important;min-height:0}.pausep .big{padding:7px!important}.pausep .grid2,.pausep .grid3{gap:6px}}
+#title-art{-webkit-mask-image:linear-gradient(90deg,#0000,#000 16%);mask-image:linear-gradient(90deg,#0000,#000 16%)}
+@media (max-width:720px){#title-art{-webkit-mask-image:none;mask-image:none}}
 </style>
 </head>
 <body>
