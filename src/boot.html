@@ -60,7 +60,8 @@
 <script>
 (function () {
   var el = document.getElementById('boot'), cv = el.querySelector('canvas'), ring = el.querySelector('.load');
-  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var calm = false; try { calm = localStorage.getItem('ss-calm') === '1'; } catch (e) {}   // the game's Reduce flashing setting
+  var reduce = calm || matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Timeline, in seconds of smooth playback (a stalled frame pauses it, so the
   // game bundle starting up underneath never makes the film skip):
   //   0.0  racing down the slide      2.0  out of the mouth, into space
