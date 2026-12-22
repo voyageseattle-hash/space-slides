@@ -215,7 +215,7 @@ const S = {
 const PKEYS = ['edge', 's', 'v', 'boost', 'th', 'om', 'edgeTime', 'score', 'combo', 'comboT', 'hype', 'hypeOn', 'choice', 'options', 'q', 'qInit',
   'air', 'steer', 'usedPads', 'shake', 'spin', 'wasAir', 'place', 'draft', 'heat', 'prevEdge', 'autoPick', 'ff', 'freefall', 'ammo', 'ko', 'koT',
   'koImmune', 'backT', 'backing', 'fiveHeld', 'faceTh', 'faceK', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh',
-  'forkInit', 'forkDir', 'forkLock', 'swellEdge', 'tk', 'tt', 'flip', 'flipRes', 'spinRes', 'stats', 'flow', 'trickLive'];
+  'forkInit', 'forkDir', 'forkLock', 'swellEdge', 'steerAcc', 'tk', 'tt', 'flip', 'flipRes', 'spinRes', 'stats', 'flow', 'trickLive'];
 const players = [{ st: {}, mesh: player, rig, camera, hud, pad: null, kind: 'all' }];
 let cur = 0, split = 1;
 function swapTo(i) {
@@ -279,7 +279,7 @@ function enterLevel(id) {
 }
 
 function startEdge(edge) {
-  S.edge = edge; S.edgeTime = 0; S.options = null; S.usedPads.clear(); S.forkInit = false; S.forkLock = false;
+  S.edge = edge; S.edgeTime = 0; S.options = null; S.usedPads.clear(); S.forkInit = false; S.forkLock = false; S.swellEdge = null;
   resetEdgeBubbles(S.level, edge);
   for (const e of S.level.edges) for (const m of e.mats) { m.uniforms.uHi.value = 0; m.uniforms.uDim.value = 0; }
   const key = `${S.level.data.id}-${edge.data.id}`;
@@ -1255,14 +1255,16 @@ function chaseCam(headUp) {
   // to the other tube, aimed at where the hands meet
   const fk = fiveLook.mesh && fiveLook.who === cur ? fiveLook.k : 0;
   if (fk > 0.01 && fiveLook.mesh.position.distanceTo(player.position) < 30) {
-    const mid = _fv.copy(player.position).lerp(fiveLook.mesh.position, 0.5);
-    const across = _cv.copy(fiveLook.mesh.position).sub(player.position).normalize();
+    // stay behind you the whole time (you never leave the frame): slide a
+    // little away from the other tube and turn your eyes toward the meeting
+    const across = _cv.copy(fiveLook.mesh.position).sub(player.position);
+    const ahead = Math.max(-2, Math.min(9, across.dot(FWD)));
+    across.addScaledVector(FWD, -across.dot(FWD));
+    const gap = Math.min(4.5, across.length() * 0.5);
+    if (across.lengthSq() > 1e-4) across.normalize();
     const e2 = fk * fk * (3 - 2 * fk);
-    _ct.lerp(mid, e2);
-    // camera off to the side of the line between you, so both riders read on screen
-    const side = _fb.pos.crossVectors(FWD, across); if (side.lengthSq() < 0.01) side.copy(RGT); side.normalize();
-    if (side.dot(UPV) < 0) side.negate();
-    _cw2.lerp(_pp.copy(mid).addScaledVector(FWD, -4.2).addScaledVector(side, 3.2), e2 * 0.9);
+    _ct.lerp(_fv.copy(player.position).addScaledVector(FWD, 1.5 + ahead * 0.5).addScaledVector(across, gap).addScaledVector(UPV, 0.7), e2 * 0.85);
+    _cw2.lerp(_pp.copy(player.position).addScaledVector(FWD, -6.2).addScaledVector(UPV, 2.2).addScaledVector(across, -1.4), e2 * 0.9);
   }
   if (!S.ff && !S.warp && !(S.edge.air && S.s > S.edge.air[0] - 12 && S.s < S.edge.air[1] + 4)) {
     let best = Infinity, bs = 0, be = S.edge;
