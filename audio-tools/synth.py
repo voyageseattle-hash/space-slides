@@ -328,6 +328,11 @@ def build_track(cfg):
     duck = sidechain(tr, cfg.get('pump', 0.6), cfg.get('pump_rel', 0.22) * tr.spb * 2, kick_beats)
     ir = reverb_ir(2.4, 3.0, cfg['seed'])
     gains = {'kick': 1.0, 'drums': 0.85, 'bass': 0.9, 'chords': 0.75, 'lead': 0.7, 'pluck': 0.6, 'fx': 0.6, 'pad': 0.55}
+    # per-layer trims in dB (measured in drop 2 with ebur128): groove (hats,
+    # claps, shaker, rolls) sits ~10 LU under the base, top (lead, arps) ~6 LU
+    # under, so each adaptive layer is clearly heard when the combo earns it
+    trim = {'drums': cfg.get('groove_db', GROOVE_DB), 'lead': cfg.get('top_db', 0.0), 'pluck': cfg.get('top_db', 0.0)}
+    for k, db in trim.items(): gains[k] *= 10 ** (db / 20)
     sends = {'drums': 0.08, 'chords': 0.25, 'lead': 0.3, 'pluck': 0.35, 'pad': 0.4, 'fx': 0.2}
     def bus(keys):
         mix = np.zeros((2, tr.n)); send = np.zeros((2, tr.n))
@@ -401,6 +406,7 @@ MAJ = [0, 2, 4, 7, 9, 12, 14]   # pentatonic-ish
 MIN = [0, 3, 5, 7, 10, 12, 15]
 
 # adaptive stems: base always plays, groove and top come in as the combo climbs
+GROOVE_DB = 13.0
 GROUPS = {'base': ['kick', 'bass', 'chords', 'pad', 'fx'], 'groove': ['drums'], 'top': ['lead', 'pluck']}
 
 TRACKS = {
@@ -409,17 +415,17 @@ TRACKS = {
                   layers={'intro': {'kick', 'hats', 'pad'}, 'drop1': {'kick', 'clap', 'hats', 'bass', 'chords', 'shaker'},
                           'break': {'pad', 'lead', 'chords'}, 'drop2': {'kick', 'clap', 'hats', 'bass', 'chords', 'lead', 'shaker'}},
                   energy={'intro': 0.4, 'drop1': 0.75, 'break': 0.35, 'drop2': 0.85}, pump=0.45),
-    'l1': dict(title='Knot Theory', bpm=124, key=5, seed=21, prog=[(9, 1), (5, 0), (0, 0), (7, 0)], scale=MAJ,
+    'l1': dict(top_db=3.2, title='Knot Theory', bpm=124, key=5, seed=21, prog=[(9, 1), (5, 0), (0, 0), (7, 0)], scale=MAJ,
                bass='offbeat', chords='piano', lead='square', sections=SEC, layers=STD, energy=EN, pump=0.55),
-    'l2': dict(title='Solar Flare', bpm=128, key=4, seed=31, prog=[(0, 1), (8, 0), (3, 0), (10, 0)], scale=MIN,
+    'l2': dict(top_db=-2.4, title='Solar Flare', bpm=128, key=4, seed=31, prog=[(0, 1), (8, 0), (3, 0), (10, 0)], scale=MIN,
                bass='rolling', chords='saw', lead='saw', sections=SEC, layers=STD, energy=EN, pump=0.7, punch=1.2, saw_cut=8000),
-    'l3': dict(title='Crystal Coast', bpm=112, key=9, seed=41, prog=[(9, 1), (5, 0), (0, 0), (7, 0)], scale=MAJ,
+    'l3': dict(top_db=2.6, title='Crystal Coast', bpm=112, key=9, seed=41, prog=[(9, 1), (5, 0), (0, 0), (7, 0)], scale=MAJ,
                bass='long', chords='stabs', lead='marimba', arp_inst='marimba', sections=SEC, layers=STD, energy=EN, pump=0.5,
                kick_pattern=[0, 2.5, 3], clap_pattern=[1, 3], stab_pattern=[0.5, 1.75, 2.5, 3.25]),
-    'l4': dict(title='Event Horizon', bpm=126, key=7, seed=51, prog=[(0, 1), (0, 1), (8, 0), (10, 0)], scale=MIN,
+    'l4': dict(top_db=1.7, title='Event Horizon', bpm=126, key=7, seed=51, prog=[(0, 1), (0, 1), (8, 0), (10, 0)], scale=MIN,
                bass='rolling', chords='stabs', lead='pluck', sections=SEC, layers=STD, energy=EN, pump=0.65, open_hats=True,
                chord_oct=55, stab_pattern=[0.75, 2.75], bass_hi=1800),
-    'l5': dict(title='Rainbow Freefall', bpm=150, key=0, seed=61, prog=[(9, 1), (5, 0), (0, 0), (7, 0)], scale=MAJ,
+    'l5': dict(top_db=-2.0, title='Rainbow Freefall', bpm=150, key=0, seed=61, prog=[(9, 1), (5, 0), (0, 0), (7, 0)], scale=MAJ,
                bass='long', chords='futurebass', lead='saw', sections=SEC, layers=STD, energy=EN, pump=0.75,
                kick_pattern=[0, 2.5], clap_pattern=[2], chord_bars=1, lead_oct=76),
 }
