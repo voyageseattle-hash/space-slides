@@ -12,6 +12,8 @@ const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
+// distance between two points without allocating (the crossing search does this millions of times)
+const dist = (a, b) => { const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return Math.sqrt(x * x + y * y + z * z); };
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const sm = (u) => u * u * (3 - 2 * u);
@@ -254,7 +256,7 @@ export function addCrossings(data, max = 3) {
       let best = null;
       for (let j = 0; j < B.e.points.length; j += 2) {
         if (!free(B, B.P.cum[j])) continue;
-        const d = len(sub(A.e.points[i], B.e.points[j]));
+        const d = dist(A.e.points[i], B.e.points[j]);
         if (!best || d < best.d) best = { d, i, j };
       }
       if (best && best.d > 22 && best.d < 160) local.push(best);
@@ -299,12 +301,13 @@ export function addCrossings(data, max = 3) {
       const ta = c.A.e.points.map((p, q) => add(p, D, wA * bell(c.A.P.cum[q] - sa, a1, a2)));
       const tb = c.B.e.points.map((p, q) => add(p, D, -(1 - wA) * bell(c.B.P.cum[q] - sb, b1, b2)));
       let md = Infinity;
+      const mvB = tb.map((p, r) => dist(p, c.B.e.points[r]) > 0.5);
       // closest the two slides get anywhere the bend moved them
       for (let q = 0; q < ta.length; q++) {
-        const qa = len(sub(ta[q], c.A.e.points[q])) > 0.5;
+        const qa = dist(ta[q], c.A.e.points[q]) > 0.5;
         for (let r = 0; r < tb.length; r += 1) {
-          if (!qa && len(sub(tb[r], c.B.e.points[r])) <= 0.5) continue;
-          const d = len(sub(ta[q], tb[r])); if (d < md) md = d;
+          if (!qa && !mvB[r]) continue;
+          const d = dist(ta[q], tb[r]); if (d < md) md = d;
         }
       }
       if (md >= 10.5 && md <= 13) { na = ta; nb = tb; break; }
@@ -315,11 +318,11 @@ export function addCrossings(data, max = 3) {
     const others = [];
     for (const x of edges) if (x !== c.A.e && x !== c.B.e) for (const p of x.points) others.push(p);
     // only points that really moved, and only clashes the move created
-    const moved = (arr, orig) => arr.map((p, k) => [p, orig[k]]).filter(([p, o]) => len(sub(p, o)) > 0.5);
+    const moved = (arr, orig) => arr.map((p, k) => [p, orig[k]]).filter(([p, o]) => dist(p, o) > 0.5);
     const mA = moved(na, c.A.e.points), mB = moved(nb, c.B.e.points);
     let ok = true;
-    for (const [p, o] of [...mA, ...mB]) { for (const q of others) if (Math.abs(p[0] - q[0]) < 12.5 && len(sub(p, q)) < 12.5 && len(sub(o, q)) >= 12.5) { ok = false; break; } if (!ok) break; }
-    if (ok) for (const [p, o] of mA) { for (const q of nb) if (len(sub(p, q)) < 10.4 && len(sub(o, q)) >= 10.4) { ok = false; (data._why ||= []).push('partner'); break; } if (!ok) break; }
+    for (const [p, o] of [...mA, ...mB]) { for (const q of others) if (Math.abs(p[0] - q[0]) < 12.5 && dist(p, q) < 12.5 && dist(o, q) >= 12.5) { ok = false; break; } if (!ok) break; }
+    if (ok) for (const [p, o] of mA) { for (const q of nb) if (dist(p, q) < 10.4 && dist(o, q) >= 10.4) { ok = false; (data._why ||= []).push('partner'); break; } if (!ok) break; }
     if (!ok) { (data._why ||= []).push(`clear ${c.A.e.name}x${c.B.e.name}`); continue; }
     c.A.e.points = na.map((p) => p.map((v) => Math.round(v * 100) / 100));
     c.B.e.points = nb.map((p) => p.map((v) => Math.round(v * 100) / 100));

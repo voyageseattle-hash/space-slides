@@ -5,7 +5,7 @@ import titleArt from './title.jpg';
 import { sampleFrame, newFrame, surfaceOffset, R, LAUNCH } from './track.js';
 import { buildLevel, updateNPCs, resetEdgeBubbles, hideBubble, labelSprite, KIND_COLORS } from './level.js';
 import { ENV, RIDER } from './tubes.js';
-import { initSky } from './sky.js';
+import { initSky, warmSky } from './sky.js';
 import { FreefallFX } from './freefall.js';
 import { Flyby } from './flyby.js';
 import { CALM, setCalm, wantsCalm } from './calm.js';
@@ -1806,20 +1806,77 @@ function splitFrame(dt, rdt, draw) {
 }
 
 // ---------------------------------------------------------------- loop
-window.__boot?.set(0.45);
-enterLevel(1);
-startEdge(S.level.edges[0]);
 // The warning waits under the intro and comes before the start menu, every launch.
 let warnGone = 0;
 $('warn-ok').onclick = () => { if ($('warn').hidden) return; warnGone = performance.now(); audio.start(); if (!music.key) music.play('title'); show('title'); };
-show('warn'); $('warn-ok').focus({ preventScroll: true });
-window.__boot?.set(0.7);
 
+// Start-up runs in short slices with frames in between, so the studio intro keeps
+// moving on top: build park 1, compile every shader in the background, wait for
+// the rider model (or ~4 s), then start drawing. __SS.ready resolves at the end.
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20), true));
-// the studio logo hands off once the rider model is in (or ~4 s passed) and a frame has drawn
-Promise.race([riderReady.then(() => window.__boot?.set(0.92)), new Promise((r) => setTimeout(r, 4000))])
-  .then(() => requestAnimationFrame(() => requestAnimationFrame(() => window.__boot?.ready())));
+const breathe = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 120); });
+const atMost = (p, ms) => Promise.race([Promise.resolve(p).catch((e) => console.warn('start-up step skipped', e)), new Promise((r) => setTimeout(r, ms))]);
+// A program's first use blocks the page until the graphics driver has compiled it
+// (seconds in total on Windows), so ask for all of them up front and wait politely.
+function compileAll() {
+  const extra = new THREE.Scene();
+  for (const m of [post.bright, post.blur, post.final, post.lum]) extra.add(new THREE.Mesh(post.quad._mesh.geometry, m));   // same geometry the passes draw with, or three compiles them again
+  return atMost(Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(holo.root, camera), renderer.compileAsync(extra, camera)]), 9000);
+}
+// Then draw everything once, a few objects at a time into a tiny buffer, so no
+// single frame has to hand the whole park to the graphics card.
+async function drawInSlices() {
+  const rt = new THREE.WebGLRenderTarget(32, 32, { type: THREE.HalfFloatType }), objs = [];
+  scene.traverseVisible((o) => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) objs.push([o, o.layers.mask, o.frustumCulled]); });
+  for (const [o] of objs) o.layers.mask = 0;
+  try {
+    for (let i = 0; i < objs.length;) {
+      const from = i, t0 = performance.now();
+      while (i < objs.length && i - from < 60 && performance.now() - t0 < 10) {
+        const batch = objs.slice(i, i += 6);
+        for (const [o, m] of batch) { o.layers.mask = m; o.frustumCulled = false; }
+        renderer.setRenderTarget(rt); renderer.render(scene, camera);
+        for (const [o, , f] of batch) { o.layers.mask = 0; o.frustumCulled = f; }
+      }
+      renderer.setRenderTarget(null);
+      await breathe();
+    }
+  } finally {
+    for (const [o, m, f] of objs) { o.layers.mask = m; o.frustumCulled = f; }
+    renderer.setRenderTarget(null); rt.dispose();
+  }
+}
+async function begin() {
+  const sky = warmSky();
+  window.__boot?.set(0.4); await breathe();
+  const first = park.levels.find((l) => l.id === 1);
+  addRideFeatures(first); await breathe();
+  addCrossings(first); await breathe();
+  await atMost(sky, 3000);
+  getLevel(1); window.__boot?.set(0.55); await breathe();
+  enterLevel(1);
+  startEdge(S.level.edges[0]);
+  show('warn'); $('warn-ok').focus({ preventScroll: true });
+  window.__boot?.set(0.65); await breathe();
+  await compileAll();
+  window.__boot?.set(0.85);
+  await atMost(riderReady, 4000);
+  await compileAll();                  // the rider brings a few materials of its own
+  window.__boot?.set(0.92);
+  await drawInSlices().catch((e) => console.warn('start-up step skipped', e));
+  window.__boot?.set(0.97);
+  clock.getDelta();
+  // while the intro still covers the page, leave the graphics card to it: a few frames to settle, then none
+  let under = 0;
+  renderer.setAnimationLoop(() => {
+    const covered = !!window.__boot && !window.__boot.done;
+    if (!covered && under) { under = 0; perf.ema = 1 / 60; perf.t = 0; }
+    frame(Math.min(clock.getDelta(), 1 / 20), !covered || under++ < 3);
+  });
+  await breathe(); await breathe();
+  window.__boot?.ready();
+}
+const ready = begin();
 function frame(dt, draw) {
   if (gauntlet?.on) { gauntlet.frame(dt, draw); return; }
   const rdt = dt;
@@ -1927,7 +1984,7 @@ function frame(dt, draw) {
     post.damp = save.settings.view === 'first' ? 0.97 : null; post.final.uniforms.uVig.value = post.damp || CALM.on ? 1.1 : 0.4;   // first person: walls are closest, so the rim is calmed the most
     post.render((1 - 0.8 * Math.min(1, outs[0].k)) * Math.min(0.85, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.15 : 0)), flash, S.t);
     holo.render(renderer);
-    if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
+    if ((S.mode === 'ride' || S.mode === 'title') && !(window.__boot && !window.__boot.done) && !window.__SS.noAdapt) perfTick(rdt);
   }
 }
 
@@ -1949,7 +2006,10 @@ function perfTick(dt, fx = post) {
   if (perf.t < 1.2) return;
   perf.t = 0;
   let pr = perf.pr;
-  if (perf.ema > 1 / 48 && pr > perf.min) { pr = Math.max(perf.min, pr - 0.15); perf.hold = 20; perf.good = 0; }
+  // cheapest first: smoother edges cost the most and show the least, so 4x drops to 2x, then resolution, then edges off, then bloom
+  if (perf.ema > 1 / 48 && fx.rtScene.samples > 2) { fx.setSamples(2); perf.hold = 20; perf.good = 0; }
+  else if (perf.ema > 1 / 48 && pr > perf.min) { pr = Math.max(perf.min, pr - 0.15); perf.hold = 20; perf.good = 0; }
+  else if (perf.ema > 1 / 48 && fx.rtScene.samples) fx.setSamples(0);
   else if (perf.ema > 1 / 48 && (perf.slowAtMin += 1.2) > 6 && fx.enabled) fx.enabled = false; // last resort: bloom off
   else if (perf.ema < 1 / 57) { perf.good += 1.2; if (perf.good > 6 && !perf.hold && pr < perf.max) { pr = Math.min(perf.max, pr + 0.1); perf.good = 0; } }
   if (pr !== perf.pr) { perf.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); fx.setSize(); }
@@ -2080,4 +2140,4 @@ function sim(sec, auto = true) {
   }
   return { log };
 }
-window.__SS = { MU, outs, arcade, BEAT, THREE, xr, sim, frame, step: (dt, inp) => { S.count = 0; if (!S.warp) arcade.orbStep(dt); if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
+window.__SS = { ready, MU, outs, arcade, BEAT, THREE, xr, sim, frame, step: (dt, inp) => { S.count = 0; if (!S.warp) arcade.orbStep(dt); if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };

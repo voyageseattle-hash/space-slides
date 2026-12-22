@@ -39,23 +39,33 @@ const BAKE_FS = GLSL_LIB + /* glsl */`
     gl_FragColor = vec4(col, 1.);
   }`;
 
-export function bakeSky(colors, seed, sunDir) {
-  const rt = new THREE.WebGLCubeRenderTarget(512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+// One bake material for every level, kept for good, so its shader compiles once.
+let bake = null;
+function baker() {
+  if (bake) return bake;
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
-    uniforms: { uA: { value: new THREE.Color(colors[0]) }, uB: { value: new THREE.Color(colors[1]) }, uC: { value: new THREE.Color(colors[2]) },
-      uSeed: { value: seed }, uSun: { value: sunDir.clone() } },
+    uniforms: { uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uC: { value: new THREE.Color() },
+      uSeed: { value: 0 }, uSun: { value: new THREE.Vector3() } },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: BAKE_FS,
   });
-  const sc = new THREE.Scene();
-  const m = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), mat);
-  sc.add(m);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), mat));
+  return (bake = { mat, scene });
+}
+// compiles it in the background, so the first bake doesn't stall the page
+export const warmSky = () => renderer.compileAsync(baker().scene, new THREE.PerspectiveCamera());
+
+export function bakeSky(colors, seed, sunDir) {
+  const rt = new THREE.WebGLCubeRenderTarget(512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const { mat, scene } = baker(), u = mat.uniforms;
+  u.uA.value.set(colors[0]); u.uB.value.set(colors[1]); u.uC.value.set(colors[2]);
+  u.uSeed.value = seed; u.uSun.value.copy(sunDir);
   const cam = new THREE.CubeCamera(0.1, 100, rt);
   const xr = renderer.xr.enabled; renderer.xr.enabled = false;
-  cam.update(renderer, sc);
+  cam.update(renderer, scene);
   renderer.xr.enabled = xr;
-  mat.dispose(); m.geometry.dispose();
   return rt.texture;
 }
 
