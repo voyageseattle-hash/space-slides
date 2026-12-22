@@ -66,7 +66,7 @@
   // game bundle starting up underneath never makes the film skip):
   //   0.0  racing down the slide      2.0  out of the mouth, into space
   //   3.45 lightning cracks the apple 3.75 the name ignites
-  var T = reduce ? 6 : 0, STRIKE = 3.45, LIT = 3.75, HOLD = 6.2;
+  var T = reduce ? 6.5 : 0, STRIKE = 3.45, LIT = 3.75, HOLD = 6.2;
   var FS = `precision highp float;
 uniform vec2 uRes; uniform float uT, uOut;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
