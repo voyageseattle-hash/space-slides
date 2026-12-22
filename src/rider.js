@@ -28,7 +28,7 @@ function mat(key, color, glow = 0x000000) {
     vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: `uniform vec3 uC, uG; uniform samplerCube uEnv; varying vec3 vN; varying vec3 vW;
       void main(){ vec3 n=normalize(vN); vec3 V=normalize(cameraPosition-vW); vec3 L=normalize(vec3(.45,.8,.4));
-        float dif=0.62+0.38*max(dot(n,L),0.); float f=pow(1.-max(dot(n,V),0.),3.);
+        float dif=0.62+0.38*max(dot(n,L),0.); float f=pow(max(1. - max(dot(n,V),0.), 0.),3.);
         vec3 R=reflect(-V,n);
         vec3 col=uC*dif + textureCube(uEnv,R).rgb*(0.1+0.6*f) + pow(max(dot(R,L),0.),50.)*0.8 + uG + mix(uC,vec3(1.),0.5)*f*0.5;
         gl_FragColor=vec4(col,1.); }`,
@@ -119,7 +119,7 @@ function riderMat({ color = 0xffffff, glow = 0x000000, map = null, glass = false
       varying vec3 vN; varying vec3 vW; varying vec2 vUv; varying vec3 vCol;
       void main(){ vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW); if (dot(n, V) < 0.) n = -n;
         vec3 L = normalize(vec3(.45, .8, .4)); vec3 R = reflect(-V, n);
-        float f = pow(1. - max(dot(n, V), 0.), 3.);
+        float f = pow(max(1. - max(dot(n, V), 0.), 0.), 3.);
         vec3 base = uC * vCol;
         #ifdef HAS_MAP
         base *= texture2D(uMap, vUv).rgb;

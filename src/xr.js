@@ -164,7 +164,7 @@ class VRMenu {
     const add = (label, fn, opt = {}) => it.push({ label, fn, ...opt });
     if (this.page === 'controls') {
       this.title = 'VR CONTROLS';
-      this.lines = ['Thumbstick: steer (or lean your head)', 'Right trigger / stick up: tuck, go faster', 'Left trigger / stick down: brake', 'Right grip: water cannon', 'Left grip or X: slow-mo (hold)', 'A: HYPE  (or throw both hands up!)', 'B: pause   ·   Y: holo map', 'Stick click: recenter'];
+      this.lines = ['Thumbstick: steer (or lean your head)', 'Right trigger / stick up: tuck, tap on the beat', 'Left trigger / stick down: brake', 'Right grip: water cannon / use power', 'Left grip or X: slow-mo (hold)', 'A: HYPE  (or throw both hands up!)', 'B: pause   ·   Y: holo map', 'Stick click: recenter'];
       add('Back', () => { this.page = 'main'; });
     } else if (S.mode === 'title') {
       this.title = 'SPACE SLIDES'; this.lines = ['Ride in VR'];

@@ -3,7 +3,7 @@
 // edge-detected buttons for menus, remappable actions and rumble.
 
 export const ACTIONS = ['tuck', 'brake', 'cannon', 'slow', 'hype', 'map', 'camera'];
-export const ACTION_NAMES = { tuck: 'Tuck (speed)', brake: 'Brake / paddle back', cannon: 'Water cannon', slow: 'Slow motion', hype: 'Hype', map: 'Map', camera: 'Camera', steer: 'Lean / steer', pause: 'Pause' };
+export const ACTION_NAMES = { tuck: 'Tuck (tap on the beat)', brake: 'Brake / paddle back', cannon: 'Water cannon / use power', slow: 'Slow motion', hype: 'Hype', map: 'Map', camera: 'Camera', steer: 'Lean / steer', pause: 'Pause' };
 // standard-mapping button indices
 export const DEFAULT_BINDS = { tuck: 0, brake: 1, hype: 2, map: 3, camera: 8, cannon: 5, slow: 4 };
 

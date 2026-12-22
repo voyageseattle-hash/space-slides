@@ -25,7 +25,7 @@ export class Post {
     this.a1 = mk({ depthBuffer: false }); this.b1 = mk({ depthBuffer: false });
     this.a2 = mk({ depthBuffer: false }); this.b2 = mk({ depthBuffer: false });
     this.bright = quadMat(/* glsl */`uniform sampler2D tex; varying vec2 vUv;
-      void main(){ vec3 c = min(texture2D(tex, vUv).rgb, vec3(6.)); float l = max(c.r, max(c.g, c.b));
+      void main(){ vec3 c = texture2D(tex, vUv).rgb; c = all(greaterThanEqual(c, vec3(0.))) ? min(c, vec3(6.)) : vec3(0.); float l = max(c.r, max(c.g, c.b));
         gl_FragColor = vec4(min(c * smoothstep(0.95, 1.6, l), vec3(3.)), 1.); }`, { tex: { value: null } });
     this.blur = quadMat(BLUR_FS, { tex: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.final = quadMat(/* glsl */`uniform sampler2D tDiffuse, tB1, tB2; uniform float uBoost, uBeat, uFlash, uBloom; varying vec2 vUv;
@@ -47,7 +47,12 @@ export class Post {
         // grade: a little more contrast and saturation so neon reads against deep colour
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         col = mix(vec3(lum), col, 1.18);
-        col = clamp(shoulder(max(col, 0.)), 0., 1.);
+        // hue-preserving tone map: bright colours roll off toward their own hue, and only the very hottest go white
+        col = max(col, 0.); float mx = max(col.r, max(col.g, col.b));
+        float tm = mx < 0.7 ? mx : 0.7 + 0.3*(1. - exp(-(mx - 0.7)/0.7));
+        col *= tm / max(mx, 1e-4);
+        col = mix(col, vec3(tm), smoothstep(1.6, 6., mx)*0.55);
+        col = clamp(col, 0., 1.);
         col = col*col*(3. - 2.*col)*0.35 + col*0.65;
         // flashes light the rim more than the middle, so the route ahead stays readable
         col += uFlash * (0.3 + 0.7*smoothstep(0.015, 0.16, r2));

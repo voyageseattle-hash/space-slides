@@ -99,10 +99,12 @@ export function tubeStep(o, dt, rolled) {
     out = { name, pts: 200 * n, chips: [`⟳ ${n > 1 ? n + '× ' : ''}ROLL`], color: '#7ff6ff', big: n >= 3, roll: n };
   }
   const a = Math.abs(o.th);
+  // only yours if you steered into it; banked turns can carry anyone up there
+  if (a > 1.1) t.eff = Math.max(t.eff || 0, Math.abs(o.steerAcc || 0)); else if (!t.wall && !t.ceil) t.eff = 0;
   const onWall = a > 1.3 && a < 2.3, onCeil = a >= 2.3;
   // a stint ends when you leave the band; award what you held
-  if (onCeil) t.ceil += dt; else if (t.ceil > 0) { if (t.ceil >= 0.6 && !out) out = hold('CEILING RIDE', t.ceil, 120, 150, '⤒', '#ff9bd4'); t.ceil = 0; }
-  if (onWall || onCeil) t.wall += dt; else if (t.wall > 0) { if (t.wall >= 1.5 && !out) out = hold('WALL RIDE', t.wall, 60, 60, '⇡', '#9fffb0'); t.wall = 0; }
+  if (onCeil) t.ceil += dt; else if (t.ceil > 0) { if (t.ceil >= 0.6 && t.eff > 0.3 && !out) out = hold('CEILING RIDE', t.ceil, 120, 150, '⤒', '#ff9bd4'); t.ceil = 0; }
+  if (onWall || onCeil) t.wall += dt; else if (t.wall > 0) { if (t.wall >= 1.5 && t.eff > 0.3 && !out) out = hold('WALL RIDE', t.wall, 60, 60, '⇡', '#9fffb0'); t.wall = 0; }
   return out;
 }
 function hold(name, secs, base, per, icon, color) {
@@ -120,6 +122,7 @@ export function liveText(o) {
     return bits.join('  ');
   }
   const t = o.tt;
+  if (t && !(t.eff > 0.3)) return '';
   if (t && t.ceil > 0.3) return `⤒ CEILING ${t.ceil.toFixed(1)} s`;
   if (t && t.wall > 0.6) return `⇡ WALL ${t.wall.toFixed(1)} s`;
   return '';

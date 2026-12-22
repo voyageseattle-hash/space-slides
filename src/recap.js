@@ -18,7 +18,7 @@ export const CATS = [
 ];
 export const RANKS = [[0, 'Rookie'], [3, 'Slider'], [6, 'Tube Pro'], [9, 'Star Rider'], [12, 'Nebula Ace'], [15, 'Cosmic Legend']];
 export const rankOf = (n) => RANKS.filter((r) => n >= r[0]).pop()[1];
-export const stuntTarget = (levelIndex) => 3000 + 1000 * levelIndex;
+export const stuntTarget = (levelIndex) => 5000 + 1500 * levelIndex;
 
 export function newStats() {
   return { pts: {}, tricks: 0, best: null, names: {}, route: [], slides: 0, stars: 0, secrets: 0, hoops: 0, perfect: 0, gates: 0, bubbles: 0, fives: 0, soaks: 0, bumps: 0, crashes: 0, knocked: 0, zones: 0 };
@@ -82,7 +82,7 @@ export class Recap {
     return `<div class="grid">
       <div class="card"><h4>ROUTE</h4><div class="v">${st.slides} slide${st.slides === 1 ? '' : 's'} · ${st.stars}★</div><div class="l">${route}${st.secrets ? '<br>🔮 Secret slide found' : ''}</div></div>
       <div class="card"><h4>STUNTS</h4><div class="v">${st.tricks} trick${st.tricks === 1 ? '' : 's'}</div><div class="l">Best: ${best}${top ? `<br>${top}` : ''}</div></div>
-      <div class="card"><h4>SKILL</h4><div class="v">${st.perfect + st.hoops} hoops</div><div class="l">${st.perfect} perfect · ${st.gates} gates threaded · ${st.bubbles} bubbles${st.crashes ? ` · ${st.crashes} splash${st.crashes > 1 ? 'es' : ''}` : ''}</div></div>
+      <div class="card"><h4>SKILL</h4><div class="v">${st.perfect + st.hoops} hoops</div><div class="l">${st.perfect} perfect · ${st.pumps ? `${st.pumps} beat pumps (best ×${st.bestPump}) · ` : ''}${st.gates} gates threaded · ${st.bubbles} bubbles${st.crashes ? ` · ${st.crashes} splash${st.crashes > 1 ? 'es' : ''}` : ''}</div></div>
       <div class="card"><h4>RIVALS</h4><div class="v">${st.fives} high-five${st.fives === 1 ? '' : 's'}</div><div class="l">${st.soaks} soaked · ${st.bumps} bumps${st.knocked ? ` · knocked off ${st.knocked}×` : ''}</div></div>
     </div>`;
   }
@@ -105,7 +105,7 @@ export class Recap {
       <div class="sub">RACE · ${r.time.toFixed(1)} s · SCORE ${r.score.toLocaleString()}${r.place === 1 ? ' · HEAT WON' : ' · WIN THE HEAT FOR THE 🏆 MEDAL'}</div>
       ${this.cards(r.st)}
       ${this.breakdown(r.st)}
-      <div class="medals">${medal('win', '🏆 Win the heat')}${medal('stunt', `✦ Stunts ${r.stuntTarget.toLocaleString()}+ (${r.stunt.toLocaleString()})`)}${medal('route', '★ Route: 2 star slides or a secret')}</div>
+      <div class="medals">${medal('win', '🏆 Win the heat')}${medal('stunt', `✦ Stunts ${r.stuntTarget.toLocaleString()}+ (${r.stunt.toLocaleString()})`)}${medal('route', '★ Route: 3 star slides or a secret')}</div>
       <div class="tour">Tour: ${r.medalsTotal} / 15 medals · ${r.wins} / 5 parks won · Rank <b style="color:var(--gold)">${esc(r.rank)}</b>${r.rankUp ? ' · RANK UP!' : ''}${r.next ? ` · Next park: ${esc(r.next)}` : ''}</div>`;
     this.show(html, r.level.color, actions);
   }

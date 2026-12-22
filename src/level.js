@@ -138,6 +138,7 @@ export function buildLevel(L) {
     for (const e of ins) { e.cutIn = n.to ? 0 : HUB; e.overlapIn = n.to ? 0 : clearAt(e, ins, false); }
   }
   for (const e of level.edges) { e.mats[0].uniforms.uCutA.value = e.cutOut; e.mats[0].uniforms.uCutB.value = e.cutIn; }
+  for (const e of level.edges) e.mats[0].uniforms.uOpen.value.set(Math.max(e.overlapOut || 0, e.cutOut), Math.max(e.overlapIn || 0, e.cutIn));
 
   // --- branch gates: a lit arch with the slide's name a little way into
   // every branch, so each fork reads as "pick one of these doors".
@@ -157,6 +158,31 @@ export function buildLevel(L) {
     group.add(g);
     edge.gate = { group: g, arch, label: lab };
     level.mats.push(arch.material);
+  }
+  // name signs: sit outboard of each door so siblings never overlap, and only show on the approach
+  {
+    const c = new THREE.Vector3(), d = new THREE.Vector3(), wp = new THREE.Vector3();
+    for (const n of Object.values(level.nodes)) {
+      const outs = level.out[n.id].map((i) => level.edges[i]);
+      c.set(0, 0, 0); for (const e of outs) c.add(e.gate.group.position); c.multiplyScalar(1 / Math.max(1, outs.length));
+      for (const e of outs) {
+        const g = e.gate.group, lab = e.gate.label;
+        d.copy(g.position).sub(c);
+        if (d.lengthSq() < 1) d.set(0, 1, 0);
+        d.normalize().multiplyScalar(R + 3.2); d.y += 1.5;
+        g.updateMatrixWorld(true);
+        lab.position.copy(g.worldToLocal(wp.copy(g.position).add(d)));
+        lab.scale.multiplyScalar(0.62);
+        lab.material.opacity = 0;
+      }
+    }
+    level.updaters.push((t, cw) => {
+      if (!cw) return;
+      for (const e of level.edges) {
+        const dist = e.gate.group.position.distanceTo(cw);
+        e.gate.label.material.opacity = Math.min(1, Math.max(0, (dist - 14) / 12)) * Math.min(1, Math.max(0, (130 - dist) / 40));
+      }
+    });
   }
 
   // --- junction hubs and exit portals
@@ -178,8 +204,8 @@ export function buildLevel(L) {
       const hub = new THREE.Group();
       const m = rimMaterial(pal.alt, pal.c3, { emit: 1 });
       level.mats.push(m);
-      for (let i = 0; i < 3; i++) {
-        const r = new THREE.Mesh(new THREE.TorusGeometry(R * 2.5 + i * 1.5, 0.12, 8, 64), m);
+      for (let i = 0; i < 2; i++) {
+        const r = new THREE.Mesh(new THREE.TorusGeometry(R * 3.2 + i * 2.5, 0.1, 8, 64), m);
         r.rotation.set(i * 1.1, i * 0.7, 0);
         hub.add(r);
         level.updaters.push((t) => { r.rotation.y = t * (0.4 + i * 0.25); r.rotation.x = i * 1.1 + t * 0.2; });
@@ -189,15 +215,12 @@ export function buildLevel(L) {
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         uniforms: { uC: { value: new THREE.Color(pal.alt) }, uTime: { value: 0 }, ...MU },
         vertexShader: 'varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-        fragmentShader: 'uniform vec3 uC; uniform float uTime, uBeat; varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(1.-abs(dot(normalize(vN),V)),2.5); float sw=0.5+0.5*sin(atan(vP.z,vP.x)*6.+vP.y*0.6-uTime*3.); gl_FragColor=vec4(uC*(f*(0.5+0.6*uBeat)+pow(sw,8.)*0.12),1.); }',
+        fragmentShader: 'uniform vec3 uC; uniform float uTime, uBeat; varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(max(1. - abs(dot(normalize(vN),V)), 0.),2.5); float sw=0.5+0.5*sin(atan(vP.z,vP.x)*6.+vP.y*0.6-uTime*3.); gl_FragColor=vec4(uC*(f*(0.5+0.6*uBeat)+pow(sw,8.)*0.12),1.); }',
       });
       level.mats.push(bm);
       hub.add(new THREE.Mesh(new THREE.SphereGeometry(HUB + 1.5, 32, 16), bm));
       hub.position.copy(n.pos);
       group.add(hub);
-      const lab = labelSprite(`FORK ${n.id}`, '#ffffff', 0.7);
-      lab.position.copy(n.pos).add(new THREE.Vector3(0, R * 3 + 6, 0));
-      group.add(lab);
     }
   }
 
@@ -329,14 +352,47 @@ function addCollectibles(level, group) {
     }
   });
   // bubbles: gold core + additive halo
+  // star gems: a faceted gold crystal that turns on its own axis inside a soft glow
   const coreMat = new THREE.ShaderMaterial({
-    uniforms: { ...MU },
-    vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix*instanceMatrix)*normal); vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: 'uniform float uBeat; varying vec3 vN; varying vec3 vW; void main(){ vec3 V=normalize(cameraPosition-vW); float d=max(dot(normalize(vN),V),0.); float f=pow(1.-d,2.); vec3 c=vec3(1.,0.72,0.2)*(0.75+0.9*f)+vec3(1.,0.95,0.7)*pow(d,6.)*0.7; gl_FragColor=vec4(c*(1.15+0.7*uBeat),1.); }',
+    uniforms: { uTime: { value: 0 }, ...MU },
+    vertexShader: /* glsl */`
+      uniform float uTime; varying vec3 vW; varying float vH;
+      void main(){
+        vec3 c = instanceMatrix[3].xyz;
+        float ph = c.x*0.37 + c.z*0.23, a = uTime*2.2 + ph, ca = cos(a), sa = sin(a);
+        vec3 p = position;
+        p.xz = mat2(ca, -sa, sa, ca) * p.xz;
+        p.y += 0.12 * sin(uTime*2.6 + ph);
+        vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.);
+        vW = w.xyz; vH = position.y;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uBeat; varying vec3 vW; varying float vH;
+      void main(){
+        vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));            // true facets
+        vec3 V = normalize(cameraPosition - vW);
+        if (dot(n, V) < 0.) n = -n;
+        float d = max(dot(n, V), 0.);
+        vec3 R = reflect(-V, n);
+        float k1 = pow(max(dot(R, normalize(vec3(0.3, 0.9, 0.3))), 0.), 12.);
+        float k2 = pow(max(dot(R, normalize(vec3(-0.6, 0.2, -0.7))), 0.), 6.);
+        vec3 deep = vec3(0.95, 0.42, 0.04), gold = vec3(1.0, 0.76, 0.2), hot = vec3(1.0, 0.97, 0.8);
+        vec3 c = mix(deep, gold, 0.25 + 0.75*d) * (0.7 + 0.25*vH);
+        c += hot * (k1*1.6 + k2*0.5) + gold * pow(1. - d, 3.) * 0.8;
+        gl_FragColor = vec4(c * (1.05 + 0.6*uBeat), 1.);
+      }`,
   });
-  const core = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 3), coreMat, bubbles.length);
-  const halo = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.85, 3),
-    new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }), bubbles.length);
+  level.mats.push(coreMat);
+  const gemGeo = new THREE.OctahedronGeometry(0.62, 0); gemGeo.scale(0.78, 1.15, 0.78);
+  const core = new THREE.InstancedMesh(gemGeo, coreMat, bubbles.length);
+  const haloMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...MU },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.,0.,0.,1.); float sc = length(instanceMatrix[0].xyz); mv.xy += position.xy * sc; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float uBeat; varying vec2 vUv; void main(){ vec2 p = vUv*2.-1.; float r = length(p); float g = exp(-r*r*5.)*0.3 + exp(-abs(p.x)*26.)*exp(-abs(p.y)*3.5)*0.3 + exp(-abs(p.y)*26.)*exp(-abs(p.x)*3.5)*0.3; gl_FragColor = vec4(vec3(1.,0.72,0.25) * g * (0.8 + 0.6*uBeat) * smoothstep(1., 0.7, r), 1.); }',
+  });
+  const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 3.4), haloMat, bubbles.length);
+  halo.frustumCulled = false; core.frustumCulled = false;
   const m = new THREE.Matrix4();
   bubbles.forEach((b, i) => {
     sampleFrame(b.edge.path, b.s, fr);

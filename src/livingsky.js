@@ -153,7 +153,7 @@ const FLY_VS = /* glsl */`attribute vec4 aA; attribute vec3 aCol; uniform float 
     vec4 w = modelMatrix*vec4(p, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`;
 const FLY_FS = /* glsl */`uniform samplerCube uEnv; uniform vec3 uL; uniform float uBeat, uBeatT, uGlow; varying vec3 vN, vW, vC; varying vec4 vA;
   void main(){ vec3 n = normalize(vN), V = normalize(cameraPosition - vW);
-    float fres = pow(1. - max(dot(n, V), 0.), 3.);
+    float fres = pow(max(1. - max(dot(n, V), 0.), 0.), 3.);
     vec3 c = vC*(.28 + .72*max(dot(n, uL), 0.)) + textureCube(uEnv, reflect(-V, n)).rgb*(.12 + fres*.6);
     float em = vA.x;
     if (vA.z > 0.) em *= .35 + 1.3*step(.5, fract(vA.z*3. - uBeatT*.5));      // chasing rim lights
@@ -319,7 +319,7 @@ function makeCritters(level, group, th) {
         vec4 w = mm*vec4(p, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
     fragmentShader: /* glsl */`uniform samplerCube uEnv; uniform vec3 uG1, uG2; uniform float uBeat, uTime; varying vec3 vN, vW, vC; varying float vG, vS, vR;
       void main(){ vec3 n = normalize(vN), V = normalize(cameraPosition - vW);
-        float fres = pow(1. - max(dot(n, V), 0.), 2.5);
+        float fres = pow(max(1. - max(dot(n, V), 0.), 0.), 2.5);
         vec3 gc = mix(uG1, uG2, vS);
         vec3 c = vC*(.5 + .5*n.y) + textureCube(uEnv, reflect(-V, n)).rgb*(.08 + fres*.5) + gc*fres*.35;
         float tw = .7 + .3*sin(uTime*3. + vS*40.);
@@ -398,7 +398,7 @@ export function skinMaterial(a, b, o = {}) {
         if (h21(floor(gl_FragCoord.xy)) > 1. - smoothstep(.4, .98, vA.y)) discard;      // the bust dissolves into space
         #endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN), V = normalize(cameraPosition - vW);
-        float rim = pow(1. - abs(dot(n, V)), 3.5);
+        float rim = pow(max(1. - abs(dot(n, V)), 0.), 3.5);
         vec3 d = -V;
         float st = starLayer(d, uStarK) + .6*starLayer(d.zxy, uStarK*2.3);
         vec3 q = d*2.4 + vO*uPar + uTime*.012; float w = fbm3l(q + fbm3l(q*1.9 + 3.)*1.3);

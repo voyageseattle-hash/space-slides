@@ -23,6 +23,7 @@ import { endlessZone } from './endless.js';
 import { addRideFeatures, addCrossings } from './features.js';
 import { findFives } from './highfive.js';
 import { airBegin, airStep, airLand, grab, tubeStep, liveText, SPIN_RATE } from './tricks.js';
+import { createArcade, LAPS, MAX_PACE, DIFFS, POWERS } from './arcade.js';
 import { drawCourse, courseFacts } from './preview.js';
 import { Recap, newStats, stuntTarget, medalCount, rankOf } from './recap.js';
 
@@ -149,7 +150,9 @@ function getLevel(id) {
     addCrossings(data);   // bend slides together where they nearly meet, for high-fives
     const L = buildLevel(data);
     findFives(L); // high-five crossings where two slides pass close by
+    if (!isZone(id)) for (const e of L.edges) e.data.seconds = Math.max(e.data.seconds, Math.round(e.path.len / MAX_PACE * 10) / 10);
     L.exitDist = exitDistances(L);
+    L.lapLen = L.entry.path.len + (L.exitDist[L.entry.to] ?? 0);
     decorateForks(L);
     levels[id] = L;
   }
@@ -189,9 +192,9 @@ function decorateForks(L) {
 }
 
 const RIVALS = [
-  { name: 'Nova', color: 0xff6fb8, skill: 1.03 },
-  { name: 'Blitz', color: 0x59eafa, skill: 1.0 },
-  { name: 'Mochi', color: 0xb48cff, skill: 0.97 },
+  { name: 'NOVA', color: 0xff6fb8, skill: 1.03, style: 'speed' },     // surges often, sprints the last lap
+  { name: 'BLITZ', color: 0x59eafa, skill: 1.0, style: 'trouble' },   // shoots first, spends powers fast
+  { name: 'MOCHI', color: 0xb48cff, skill: 0.965, style: 'steady' },  // clean lines, hangs around the pack
 ];
 const rivals = RIVALS.map((r) => {
   const mesh = makeRider({ tubeColor: r.color });
@@ -215,7 +218,7 @@ const S = {
 const PKEYS = ['edge', 's', 'v', 'boost', 'th', 'om', 'edgeTime', 'score', 'combo', 'comboT', 'hype', 'hypeOn', 'choice', 'options', 'q', 'qInit',
   'air', 'steer', 'usedPads', 'shake', 'spin', 'wasAir', 'place', 'draft', 'heat', 'prevEdge', 'autoPick', 'ff', 'freefall', 'ammo', 'ko', 'koT',
   'koImmune', 'backT', 'backing', 'fiveHeld', 'faceTh', 'faceK', 'wobA', 'slowM', 'done', 'finishT', 'lastBump', 'headX0', '_hypeReady', 'camClamp', 'time', 'mesh',
-  'forkInit', 'forkDir', 'forkLock', 'swellEdge', 'steerAcc', 'tk', 'tt', 'flip', 'flipRes', 'spinRes', 'stats', 'flow', 'trickLive'];
+  'forkInit', 'forkDir', 'forkLock', 'swellEdge', 'steerAcc', 'lap', 'pumpN', 'pumpT', 'pumpFx', 'pumpMiss', 'pumpPeak', 'tuckWas', 'tuckHeld', 'launchTap', 'goT', 'power', 'shieldT', 'magnetT', 'rocketT', 'tk', 'tt', 'flip', 'flipRes', 'spinRes', 'stats', 'flow', 'trickLive'];
 const players = [{ st: {}, mesh: player, rig, camera, hud, pad: null, kind: 'all' }];
 let cur = 0, split = 1;
 function swapTo(i) {
@@ -236,7 +239,7 @@ function freshRider(i, L) {
   return { edge: L.entry, s: 4 + i * 5, v: 30, boost: 0, th: [0, -0.7, 0.7, 0][i], om: 0, edgeTime: 0, score: players[i]?.st.score || 0, combo: 1, comboT: 0,
     hype: 0, hypeOn: 0, choice: 0, options: null, q: new THREE.Quaternion(), qInit: false, air: false, steer: 0, usedPads: new Set(), shake: 0, spin: 0,
     wasAir: false, place: 4, draft: 0, heat: 0, prevEdge: null, autoPick: null, ff: null, freefall: null, ammo: 3, ko: 0, koT: 0, koImmune: 0, backT: 2.5,
-    backing: false, wobA: 0, slowM: 1, stats: newStats(), flow: 1, tk: null, tt: null, done: false, finishT: 0, lastBump: -9, headX0: null, _hypeReady: false, camClamp: 0, time: 0, mesh: players[i].mesh };
+    backing: false, wobA: 0, slowM: 1, stats: newStats(), flow: 1, lap: 1, pumpN: 0, pumpT: 9, power: null, shieldT: 0, magnetT: 0, rocketT: 0, tk: null, tt: null, done: false, finishT: 0, lastBump: -9, headX0: null, _hypeReady: false, camClamp: 0, time: 0, mesh: players[i].mesh };
 }
 S.mesh = player;
 
@@ -252,7 +255,8 @@ function enterLevel(id) {
   S.edge = L.entry; S.s = 0; S.th = 0; S.om = 0; S.qInit = false; S.ff = null; S.freefall = null;
   S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0; fiveRec.clear();
   L.edges.forEach((e) => resetEdgeBubbles(L, e));
-  rivals.forEach((r, i) => { r.edge = L.entry; r.lane = [-0.75, 0.75, 0][i]; r.s = 10 + i * 9; r.th = r.lane; r.om = 0; r.v = 31 + i; r.done = false; r.mesh.visible = true; r.ko = 0; });
+  rivals.forEach((r, i) => { r.edge = L.entry; r.lane = [-0.75, 0.75, 0][i]; r.s = 18.5 + [2.5, 0, 6][i]; r.th = r.lane; r.om = 0; r.v = 31 + i; r.done = false; r.mesh.visible = true; r.ko = 0; });
+  S.lap = 1; S.pumpN = 0; S.power = null; S.shieldT = S.magnetT = S.rocketT = 0; S.boost = S.warp ? S.boost : 0; arcade.resetRivals();
   if (split > 1) {
     // fewer AI rivals the more humans there are (7 riders max)
     rivals.forEach((r, i) => { if (i >= Math.max(1, 4 - split)) { r.done = true; r.off = true; r.mesh.visible = false; } else r.off = false; r.s += 14; });
@@ -276,6 +280,12 @@ function enterLevel(id) {
     if (!S.auto) { hud.levelCard(L.data); music.play(`l${id}`); const nx = L.data.nodes.filter((n) => n.to).map((n) => `l${n.to}`); music.preload(nx); }
   }
   hud.buildMinimap(L);
+  S.count = 0;
+  if (!S.auto && (!isZone(id) || id === 'E1')) {
+    arcade.startCount(); S.s = 17; S.place = 4;
+    // a fair party grid: everyone abreast
+    if (split > 1) { const n = players.length, hs = humans(); hs.forEach((h, i) => { h.s = 17; h.th = (i - (n - 1) / 2) * 0.72; }); }
+  }
 }
 
 function startEdge(edge) {
@@ -311,7 +321,7 @@ function addScore(n, cat = 'skill') {
 }
 function bumpCombo(n, hype) {
   S.combo = Math.min(8, S.combo + n); S.comboT = 0;
-  S.hype = Math.min(1, S.hype + hype);
+  S.hype = Math.min(1, S.hype + hype * 0.6);
   if (S.hype >= 1 && !S._hypeReady) { S._hypeReady = true; hud.pop('HYPE READY', '#ff9bd4'); }
 }
 // ---------------------------------------------------------------- tricks
@@ -337,7 +347,9 @@ function courseTag(text, color, big) { hud.course(text, color, big); }
 function stat(k, n = 1) { if (S.stats) S.stats[k] = (S.stats[k] || 0) + n; }
 
 function crash() {
-  if (S.hypeOn > 0) { hud.pop('SMASH!', '#ff9bd4'); addScore(150, 'skill'); return; }
+  if (S.hypeOn > 0 || S.rocketT > 0) { hud.pop('SMASH!', '#ff9bd4'); addScore(150, 'skill'); return; }
+  if (arcade.blocks(S)) { hud.pop('SHIELD!', POWERS.shield.color); audio.splashHit(); S.koImmune = 1; return; }
+  S.pumpN = 0;
   S.v *= 0.55; S.boost = 0; S.combo = 1; S.shake = 0.5; stat('crashes'); S.flow = Math.max(0, (S.flow ?? 1) - 0.15);
   hud.pop('SPLASH!', '#ff6b6b'); hud.flash('#ff4d6d'); audio.crash(); riderBump(player, 1);
   burst(['#bff6ff', '#ffffff', '#7fd8ff'], 200, 14);
@@ -362,6 +374,9 @@ function forkOptions(level, edge) {
     const d = new THREE.Vector3().fromArray(e.path.pos, k * 3).sub(node.pos);
     return { edge: e, lat: d.dot(right) };
   });
+  // what each branch means for the race: quickest way out, or the scenic one
+  const cost = (o) => o.edge.path.len + (level.exitDist?.[o.edge.to] ?? 0), best = Math.min(...opts.map(cost));
+  if (opts.length > 1 && !level.data.endless) for (const o of opts) { const d = cost(o) - best; o.tag = d < 1 ? 'FASTEST' : d > 120 ? `+${Math.round(d / 10) * 10} M` : ''; }
   opts.sort((a, b) => a.lat - b.lat);
   // each branch keeps its kind colour; a second branch of the same kind gets a sister shade
   const seen = {};
@@ -377,7 +392,7 @@ function lateral(o, vel, steer, dt) {
   const acc = (-eff * Math.sin(o.th) - vel * vel * fr.latK * Math.cos(o.th) + steer * STEER) / R - 2.4 * o.om;
   o.om += acc * dt; o.th += o.om * dt;
 }
-const progress = (r) => (r.done ? -1e6 + r.time : (r.edge.path.len - r.s) + (S.level.exitDist[r.edge.to] ?? 0));
+const progress = (r) => (r.done ? -1e6 + r.time : (r.edge.path.len - r.s) + (S.level.exitDist[r.edge.to] ?? 0) + (arcade.laps() - (r.lap || 1)) * S.level.lapLen);
 
 const MOVE_CALL = { loop: ['LOOP THE LOOP!', '#ffd05e', 150], corkscrew: ['CORKSCREW!', '#7ff6ff', 100], spiral: ['SPIRAL DROP!', '#ff9bd4', 150], drop: ['WATERFALL DROP!', '#9fffb0', 100] };
 function step(dt, inp) {
@@ -404,8 +419,11 @@ function step(dt, inp) {
   const wantBack = inp.brake > 0.5 && S.v < 12 && (S.backT ?? 2.5) > 0 && !S.air && S.s > 2;
   S.backing = wantBack;
   if (wantBack) S.backT = (S.backT ?? 2.5) - dt; else S.backT = Math.min(2.5, (S.backT ?? 2.5) + dt * 0.5);
-  const target = wantBack ? -9 : pace * (S.ko > 0 ? 0.3 : 0.94 + 0.2 * inp.tuck - 0.35 * inp.brake);
+  const target = wantBack ? -9 : pace * (S.ko > 0 ? 0.3 : 0.92 + 0.15 * inp.tuck - 0.35 * inp.brake);
   if (!S.air) S.v += (target - S.v) * (1 - Math.exp(-dt * (wantBack || S.v < 0 ? 3 : 0.9)));
+  arcade.lateStart(inp, dt);
+  if (!S.air) arcade.pump(inp, dt);
+  arcade.powerStep(dt);
   S.boost *= Math.exp(-dt * 0.6);
   if (S.hypeOn > 0) { S.hypeOn -= dt; S.boost = Math.max(S.boost, 16); }
   if (!S.auto && fiveStep(inp, dt)) inp = { ...inp, hype: 0 }; // the hype button high-fives at a crossing
@@ -460,7 +478,7 @@ function step(dt, inp) {
     for (const b of e.bubbles || []) {
       if (b.taken || Math.abs(b.s - S.s) > 2.6) continue;
       const d = Math.abs(wrap(b.th - S.th));
-      if (d * R < 2.4) {
+      if (d * R < 2.4 || S.magnetT > 0) {
         b.taken = true; hideBubble(L, b.i);
         const onBeat = music.beatError() < 0.15;
         addScore(onBeat ? 20 : 10, 'skill'); stat('bubbles'); S.flow = Math.min(1, (S.flow ?? 1) + 0.005); bumpCombo(onBeat ? 0.25 : 0.1, 0.025);
@@ -475,7 +493,7 @@ function step(dt, inp) {
     }
     for (const h of e.hoops || []) {
       if (h.taken || !(sPrev < h.s && S.s >= h.s)) continue;
-      if (Math.abs(wrap(h.th - S.th)) * R < 2.2) {
+      if (Math.abs(wrap(h.th - S.th)) * R < 2.2 || S.magnetT > 0) {
         h.taken = true; h.mesh.visible = false;
         const perfect = music.beatError() < 0.14;
         S.boost = Math.min(S.boost + (perfect ? 12 : 6), 26);
@@ -519,10 +537,11 @@ function step(dt, inp) {
     else {
       // fork intent comes from the stick, not from where you sit on the wall:
       // barrel rolls wrap the tube angle and used to flip the pick mid-hold.
-      // First look picks by position; then each push left/right steps one
+      // First look takes the quickest way out, or
+      // the side you are leaning to; then each push left/right steps one
       // branch (holding keeps it there), and the last 45 m are locked in.
       const n = S.options.length, locked = S.s > path.len - 45;
-      if (!S.forkInit) { S.forkInit = true; S.forkDir = null; idx = chooseIndex(n, wrap(S.th)); }
+      if (!S.forkInit) { S.forkInit = true; S.forkDir = null; const quick = S.options.findIndex((o) => o.tag === 'FASTEST'); idx = quick >= 0 && Math.abs(inp.steer) < 0.45 ? quick : chooseIndex(n, wrap(S.th)); }
       else idx = S.choice;
       const dir = inp.steer < -0.45 ? -1 : inp.steer > 0.45 ? 1 : 0;
       if (S.forkDir == null) S.forkDir = dir;
@@ -728,11 +747,22 @@ function updateFiveFX(dt) {
 // follows the slide round bends. Hitting a rider knocks them off their tube
 // for a moment. Ammo refills over time; rivals shoot too.
 const shots = [];
+const arcade = createArcade({
+  S, players, rivals, scene, audio, music, BEAT, save, persist, withPlayer, humans, addScore, stat, rumble, burst, celebrate,
+  shots, cur: () => cur, hud: () => hud, split: () => split, key: (k) => menus.key(k) ?? '', hex: (c) => hexCol(c), coachEl: document.getElementById('coach'),
+  inVR: () => !!renderer.xr.isPresenting, setFlash: (v) => { flash = Math.max(flash, v); },
+  each: (f) => players.forEach((p, i) => f(p.hud, i)),
+  bumpHype: (n) => bumpCombo(0, n),
+  keepCombo: (n, h) => bumpCombo(n, h),
+  trail: () => { _pv.copy(FWD).multiplyScalar(-6).addScaledVector(RGT, (Math.random() - 0.5) * 3); particles.emit(player.position, _pv, ROCKET, 0.5 + Math.random() * 0.4, 0.45, _pg.set(0, 0, 0)); },
+});
+const ROCKET = new THREE.Color(1.4, 0.7, 0.2);
 const AMMO_MAX = 3, AMMO_REFILL = 4;
 function fireCannon(owner) {
   const isP = owner === S;
   // in the air the cannon button is a grab instead
   if (isP && (S.air || S.ff) && S.tk) { if (!S.auto && grab(S)) { audio.pad(); rumble(0.2, 0.3, 80); } return; }
+  if (isP && !S.auto && arcade.usePower()) return;
   if (isP) { if ((S.ammo ?? AMMO_MAX) < 1 || S.ko > 0 || S.air || S.ff) return; S.ammo = (S.ammo ?? AMMO_MAX) - 1; }
   const e = owner.edge, v0 = isP ? S.v + S.boost + S.draft : owner.v;
   // humans are tracked by player index (S is swapped between players)
@@ -745,6 +775,7 @@ function stepShots(dt) {
     const sh = shots[i];
     sh.life -= dt; sh.s += sh.v * dt;
     if (sh.life <= 0 || sh.s > sh.edge.path.len) { shots.splice(i, 1); continue; }
+    if (sh.wave) { stepWave(sh, dt); continue; }
     // the jet: a stream of droplets along the tube
     sampleFrame(sh.edge.path, Math.min(sh.s, sh.edge.path.len), _sf);
     surfaceOffset(_sf, sh.th, R - 1.0, _so);
@@ -772,12 +803,35 @@ function stepShots(dt) {
     }
   }
 }
+// a WAVE rolls down the whole tube and soaks everyone it passes
+function stepWave(sh, dt) {
+  sampleFrame(sh.edge.path, Math.min(sh.s, sh.edge.path.len), _sf);
+  if (sh.edge === S.edge) for (let k = 0; k < 16; k++) {
+    surfaceOffset(_sf, Math.random() * Math.PI * 2, R - 0.5 - Math.random() * 1.6, _so);
+    _pp.copy(_sf.pos).add(_so);
+    _pv.copy(_sf.tan).multiplyScalar(sh.v * 0.75).addScaledVector(_so, -0.5);
+    particles.emit(_pp, _pv, JET, 0.4 + Math.random() * 0.4, 0.4, _pg.set(0, -5, 0));
+  }
+  const reach = (t) => t.edge === sh.edge && !sh.hits.has(t) && Math.abs(t.s - sh.s) < 3.5;
+  for (let h = 0; h < players.length; h++) {
+    const t = h === cur ? S : players[h].st, id = `p${h}`;
+    if (h === sh.hp || t.done || sh.hits.has(id) || !reach(t)) continue;
+    sh.hits.add(id); withPlayer(h, () => knockOff(S, sh));
+  }
+  for (const t of rivals) if (t !== sh.owner && !t.done && !t.off && reach(t)) { sh.hits.add(t); knockOff(t, sh); }
+}
 function knockOff(t, sh) {
   const isP = t === S;
-  if (isP && (S.hypeOn > 0 || S.koImmune > 0 || S.air || S.ff)) { if (S.hypeOn > 0) hud.pop('BLOCKED!', '#ff9bd4'); return; }
+  if (!(isP && (S.koImmune > 0 || S.air || S.ff)) && arcade.blocks(t)) {
+    if (isP) { hud.pop('SHIELD!', POWERS.shield.color); S.koImmune = 1.2; stat('blocks'); audio.splashHit(); }
+    else if (sh.hp >= 0 && players[sh.hp]) withPlayer(sh.hp, () => hud.feed(`${t.name} BLOCKED IT`, hexCol(t.color)));
+    return;
+  }
+  if (isP && (S.hypeOn > 0 || S.rocketT > 0 || S.koImmune > 0 || S.air || S.ff)) { if (S.hypeOn > 0) hud.pop('BLOCKED!', '#ff9bd4'); return; }
   if (!isP && (t.ko > 0)) return;
   t.ko = 1.4; t.koT = 0;
   if (isP) {
+    S.pumpN = 0;
     S.koImmune = 3; S.v *= 0.45; S.boost = 0; S.combo = 1; S.shake = 0.7;
     stat('knocked'); S.flow = Math.max(0, (S.flow ?? 1) - 0.1);
     hud.pop('KNOCKED OFF!', '#7fd8ff'); hud.flash('#59eafa'); audio.splashHit(); rumble(1, 0.9, 420);
@@ -799,7 +853,7 @@ function rivalCannons(dt) {
   const marks = [...humans(), ...rivals];
   for (const r of rivals) {
     if (r.done || r.off || r.ko > 0) continue;
-    r.cd = (r.cd ?? 4 + Math.random() * 6) - dt;
+    r.cd = (r.cd ?? 4 + Math.random() * 6) - dt * (r.style === 'trouble' ? 1.6 : 0.8) * (0.4 + arcade.diff().aim);
     if (r.cd > 0) continue;
     const e = r.edge;
     if (e.air && r.s > e.air[0] - 10 && r.s < e.air[1]) continue;
@@ -835,16 +889,15 @@ function stepRivals(dt) {
   const L = S.level;
   // rubber band against the leading human still racing
   const hs = humans();
-  let myProg = progress({ edge: S.edge, s: S.s, done: false });
-  if (split > 1) { myProg = Infinity; for (const h of hs) if (!h.done) myProg = Math.min(myProg, progress({ edge: h.edge, s: h.s, done: false })); if (!isFinite(myProg)) myProg = 0; }
+  let myProg = progress({ edge: S.edge, s: S.s, lap: S.lap, done: false });
+  if (split > 1) { myProg = Infinity; for (const h of hs) if (!h.done) myProg = Math.min(myProg, progress({ edge: h.edge, s: h.s, lap: h.lap, done: false })); if (!isFinite(myProg)) myProg = 0; }
   for (const r of rivals) {
     if (r.done) continue;
     const e = r.edge;
     const pace = e.kind === 'entry' ? 34 : e.path.len / e.data.seconds;
     const gap = progress(r) - myProg; // + means rival is behind
-    const rubber = gap > 120 ? 1.1 : gap < -200 ? 0.9 : 1;
-    r.v += (pace * r.skill * rubber - r.v) * (1 - Math.exp(-dt * 0.8));
-    r.s += r.v * dt;
+    r.v += (pace * (S.auto ? 1 : arcade.rivalPace(r, gap)) - r.v) * (1 - Math.exp(-dt * 0.8));
+    r.s += (r.v + (S.auto ? 0 : arcade.rivalDrive(r, dt))) * dt;
     sampleFrame(e.path, Math.min(r.s, e.path.len), fr);
     // steer for the gap of the next spinner, else hold the floor
     let tgt = r.lane ?? 0;
@@ -855,9 +908,10 @@ function stepRivals(dt) {
     r.th = wrap(r.th);
     if (r.s >= e.path.len) {
       const node = L.nodes[e.to];
+      if (node.to && !S.auto && r.lap < arcade.laps()) { r.lap++; r.s -= e.path.len; r.edge = L.entry; r.checked = null; continue; }
       if (node.to) { r.done = true; r.time = S.levelTime; r.mesh.visible = false; continue; }
       const opts = L.out[e.to];
-      r.edge = L.edges[opts[Math.floor(Math.random() * opts.length)]];
+      r.edge = L.edges[S.auto ? opts[Math.floor(Math.random() * opts.length)] : arcade.rivalRoute(L, opts, r)];
       r.s -= e.path.len;
     }
   }
@@ -868,7 +922,7 @@ function stepRivals(dt) {
   }
   if (split > 1) {
     // everyone's place among all riders (finished humans keep theirs)
-    const pr = hs.map((h) => (h.done ? -1e6 + h.time : progress({ edge: h.edge, s: h.s, done: false })));
+    const pr = hs.map((h) => (h.done ? -1e6 + h.time : progress({ edge: h.edge, s: h.s, lap: h.lap, done: false })));
     hs.forEach((h, i) => {
       if (h.done) return;
       let place = 1;
@@ -881,6 +935,8 @@ function stepRivals(dt) {
   let place = 1;
   for (const r of rivals) if (progress(r) < myProg) place++;
   S.place = place;
+  for (const r of rivals) r.lastPlace = 1 + rivals.filter((q) => q !== r && progress(q) < progress(r)).length + (myProg < progress(r) ? 1 : 0);
+  arcade.feedTick(dt, (r) => (r ? progress(r) : myProg));
 }
 
 // knocked off: the rider flies up out of the tube, flips and drops back in
@@ -909,9 +965,23 @@ function poseRival(r) {
   r.mesh.position.copy(fr.pos).add(off);
   if (r.wobA > 0.01) { r.mesh.rotateZ(r.wobA * Math.sin(S.t * 20 + r.s)); r.wobA *= 0.93; }
   koPose(r, r.mesh, 1 / 60);
+  arcade.shieldMesh(r, r.mesh);
 }
 
+// through the exit portal and back to the top: same park, your pick of a new route
+let lapFade = 0;
+function nextLap() {
+  S.lap = (S.lap || 1) + 1;
+  S.s = 0; S.th *= 0.4; S.om = 0; S.qInit = false; S.prevEdge = null; S.autoPick = null; S.choice = 0;
+  S.boost = Math.max(S.boost, 10);
+  startEdge(S.level.entry);
+  const last = S.lap >= arcade.laps();
+  hud.pop(last ? 'FINAL LAP!' : `LAP ${S.lap}`, '#ffd05e'); addScore(250, 'finish');
+  audio.lap(last); rumble(0.5, 0.7, 250); celebrate(3);
+  if (split === 1) { lapFade = 1; S.heat = Math.max(S.heat || 0, 0.7); }
+}
 function finishLevel(node) {
+  if (!S.auto && !S.zone && (S.lap || 1) < arcade.laps()) { nextLap(); return; }
   if (!S.auto) { celebrate(4); riderCheer(player, 2.5); }
   if (split > 1) { partyFinish(node); return; }
   if (S.zone) {
@@ -939,13 +1009,13 @@ function finishLevel(node) {
 function levelIndex() { return Math.max(0, park.levels.findIndex((l) => l.id === S.level.data.id)); }
 function liveMedals() {
   const st = S.stats || newStats();
-  return { win: S.place === 1 && !!S.recap, stunt: (st.pts.trick || 0) >= stuntTarget(levelIndex()), route: st.stars >= 2 || st.secrets > 0 };
+  return { win: S.place === 1 && !!S.recap, stunt: (st.pts.trick || 0) >= stuntTarget(levelIndex()), route: st.stars >= 3 || st.secrets > 0 };
 }
 function raceRecap(place, node, next) {
   const id = S.level.data.id, st = S.stats;
   const was = { ...(save.medals[id] || {}) }, before = medalCount(save);
   const stunt = st.pts.trick || 0, tgt = stuntTarget(levelIndex());
-  const got = { win: place === 1, stunt: stunt >= tgt, route: st.stars >= 2 || st.secrets > 0 };
+  const got = { win: place === 1, stunt: stunt >= tgt, route: st.stars >= 3 || st.secrets > 0 };
   save.medals[id] = { win: was.win || got.win, stunt: was.stunt || got.stunt, route: was.route || got.route };
   persist();
   const total = medalCount(save);
@@ -972,12 +1042,12 @@ function endlessOver(reason) {
 function objectiveInfo() {
   if (S.auto || split > 1 || S.mode === 'title' || !S.level) return null;
   if (S.zone) return { mode: 'endless', levelId: 'E', goal: 'KEEP YOUR FLOW ALIVE: TRICKS, HOOPS & GATES REFILL IT', zone: S.zone, best: save.endlessBest || 0, bestZone: save.endlessZone || 0 };
-  const L = S.level, total = L.entry.path.len + (L.exitDist[L.entry.to] ?? 0);
+  const L = S.level, total = L.lapLen * arcade.laps();
   const f = (r) => r.done ? 1 : 1 - progress(r) / total;
   const st = S.stats || newStats();
-  return { mode: 'race', levelId: L.data.id, goal: 'WIN THE HEAT: BEAT 3 RIVALS TO THE EXIT', me: f({ edge: S.edge, s: S.s, done: false }),
+  return { mode: 'race', levelId: L.data.id, goal: `LAP ${Math.min(S.lap || 1, arcade.laps())} OF ${arcade.laps()}: BEAT NOVA, BLITZ AND MOCHI`, me: f({ edge: S.edge, s: S.s, lap: S.lap, done: false }), lap: S.lap || 1, laps: arcade.laps(),
     rivals: rivals.filter((r) => !r.off && r.edge).map((r) => [f(r), '#' + r.color.toString(16).padStart(6, '0')]),
-    medals: liveMedals(), stunt: st.pts.trick || 0, stuntTarget: stuntTarget(levelIndex()), route: st.secrets ? 'SECRET ✓' : `${st.stars}/2★` };
+    medals: liveMedals(), stunt: st.pts.trick || 0, stuntTarget: stuntTarget(levelIndex()), route: st.secrets ? 'SECRET ✓' : `${st.stars}/3★` };
 }
 
 // split screen: each human finishes on their own; the warp waits for everyone
@@ -1014,7 +1084,7 @@ function startWarp(to) { S.warp = { t: 0, to, switched: false }; audio.warp(); }
 function updateWarp(dt) {
   const w = S.warp;
   w.t += dt;
-  S.s += (S.v + S.boost) * dt;
+  if (!(w.switched && S.count > 0)) S.s += (S.v + S.boost) * dt;
   const o = w.t < 0.7 ? w.t / 0.7 : Math.max(0, 1 - (w.t - 0.9) / 0.8);
   fade.material.opacity = split > 1 ? 0 : o;
   if (split > 1) splitFade.style.opacity = o;
@@ -1189,6 +1259,8 @@ function poseRider(dt) {
   riderBrace(player, Math.max(0, brace));
   if (S.wobA > 0.01) { player.rotateZ(S.wobA * Math.sin(S.t * 22)); S.wobA *= Math.exp(-dt * 4); }
   koPose(S, player, dt);
+  arcade.pumpRing(S, player, dt, !S.auto && !S.air && !S.ff && !S.warp && !S.done && !(S.count > 0) && S.mode !== 'title');
+  arcade.shieldMesh(S, player); arcade.bubMat.uniforms.uT.value = S.t;
   const body = player.userData.body;
   body.rotation.z += ((-S.steer * 0.35) - body.rotation.z) * Math.min(1, dt * 8);
 
@@ -1251,6 +1323,12 @@ function chaseCam(headUp) {
   rig.updateMatrixWorld();
   _ct.set(0, 0.43, -2.3).applyMatrix4(rig.matrixWorld);           // what the camera looks at
   _cw2.copy(camera.position).applyMatrix4(rig.matrixWorld);       // where it wants to be
+  // on the grid: swing round from the front of the pack to your back
+  if (S.count > 0 && split === 1 && !S.auto) {
+    const t = Math.min(1, (1 - S.count / 3.4) / 0.7), k = 1 - t * t * (3 - 2 * t), a = k * Math.PI * 0.92, w = Math.min(1, k * 5);
+    _cw2.lerp(_pp.copy(player.position).addScaledVector(FWD, -Math.cos(a) * (Math.cos(a) < 0 ? 11 : 6.5)).addScaledVector(RGT, Math.sin(a) * 4.5).addScaledVector(UPV, 2.1), w);
+    _ct.lerp(_pp.copy(player.position).addScaledVector(FWD, 2.5 * k).addScaledVector(UPV, 1), w);
+  }
   // high-five: swing round to a two-shot from behind your shoulder, across
   // to the other tube, aimed at where the hands meet
   const fk = fiveLook.mesh && fiveLook.who === cur ? fiveLook.k : 0;
@@ -1341,7 +1419,8 @@ function refreshMenus() {
   document.querySelectorAll('[data-setting]').forEach((b) => {
     const k = b.dataset.setting, v = save.settings[k];
     const [ic, name, val, on] = { view: ['🎥', 'Camera', v === 'first' ? 'First person' : 'Chase', true], comfort: ['🌀', 'Comfort vignette', v ? 'On' : 'Off', !!v],
-      roll: ['↻', 'Camera roll', v === 'full' ? 'Full' : 'Gentle', v === 'full'], muted: ['🔊', 'Sound', v ? 'Off' : 'On', !v] }[k];
+      roll: ['↻', 'Camera roll', v === 'full' ? 'Full' : 'Gentle', v === 'full'], muted: ['🔊', 'Sound', v ? 'Off' : 'On', !v],
+      difficulty: ['🏁', 'Rivals', (DIFFS[v] || DIFFS.race).label, v !== 'chill'] }[k];
     b.innerHTML = `<span class="ic">${ic}</span><span class="nm">${name}</span><b class="${on ? 'on' : ''}">${val}</b>`;
   });
   // pause header: where you are and how it's going
@@ -1408,6 +1487,7 @@ document.querySelectorAll('[data-setting]').forEach((b) => b.onclick = () => {
   const k = b.dataset.setting;
   if (k === 'view') save.settings.view = save.settings.view === 'first' ? 'chase' : 'first';
   if (k === 'comfort') save.settings.comfort = !save.settings.comfort;
+  if (k === 'difficulty') { const d = Object.keys(DIFFS); save.settings.difficulty = d[(d.indexOf(save.settings.difficulty || 'race') + 1) % d.length]; }
   if (k === 'roll') { save.settings.roll = save.settings.roll === 'full' ? 'gentle' : 'full'; save.settings.rollChosen = true; }
   if (k === 'muted') { save.settings.muted = !save.settings.muted; audio.setMuted(save.settings.muted); music.setMuted(save.settings.muted); }
   persist(); refreshMenus();
@@ -1582,6 +1662,7 @@ const ovCam = new THREE.PerspectiveCamera(60, 1, 0.5, 14000), ovLabel = $('ovlab
 const _ovT = new THREE.Vector3();
 const hexCol = (c) => `#${new THREE.Color(c).getHexString()}`;
 function splitFrame(dt, rdt, draw) {
+  lapFade = 0; fade.material.opacity = 0; // single-screen white-outs must not linger on player 1
   const n = players.length;
   for (const p of players) p.pad?.poll();
   const startHit = players.some((p) => p.pad && p.pad.index !== pads.index && (p.pad.hit(9) || p.pad.hit(16)));
@@ -1618,12 +1699,14 @@ function splitFrame(dt, rdt, draw) {
   } else music.setIntensity(1);
   MU.uHype.value += ((hs.some((h) => h.hypeOn > 0) ? 1 : 0) - MU.uHype.value) * Math.min(1, dt * 4);
   if (S.mode !== 'paused') {
-    if (S.warp) { for (let i = 1; i < n; i++) withPlayer(i, () => { S.s += (S.v + S.boost) * dt; }); updateWarp(dt); }
+    if (S.warp) { for (let i = 1; i < n; i++) withPlayer(i, () => { if (!(S.count > 0)) S.s += (S.v + S.boost) * dt; }); updateWarp(dt); }
+    else if (arcade.tickCount(dt, inps.map((x) => x.tuck))) { /* held on the grid */ }
     else {
       S.levelTime += dt;
       for (let k = 0; k < 3 && !S.warp; k++) for (let i = 0; i < n; i++) withPlayer(i, () => { if (!S.done) step(dt / 3, inps[i]); });
       if (!S.warp) { stepRivals(dt); rivalCannons(dt); stepShots(dt); partyCheck(); }
     }
+    arcade.orbStep(dt);
     updateNPCs(S.level, dt, S.t);
     if (riding) { const lead = hs.reduce((a, h) => ((h.v + h.boost) > (a.v + a.boost) && !h.done ? h : a), hs[0]); audio.setSpeed(lead.v + lead.boost, lead.air); }
   }
@@ -1638,7 +1721,6 @@ function splitFrame(dt, rdt, draw) {
   const pulse = 1 + BEAT.pulse * 0.35;
   for (const h of hs) for (const hp of h.edge?.hoops || []) hp.mesh.scale.setScalar(pulse);
   L.hoopMat.color.setHSL(0.5 + BEAT.pulse * 0.1, 1, 0.6 + BEAT.pulse * 0.3);
-  L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
   updateCuts(dt);
   updateFX(dt);
   updateFiveFX(dt);
@@ -1761,11 +1843,13 @@ function frame(dt, draw) {
   MU.uHype.value += ((S.hypeOn > 0 ? 1 : 0) - MU.uHype.value) * Math.min(1, dt * 4);
   if (S.mode !== 'paused' && !holo.expanded) {
     if (S.warp) updateWarp(dt);
+    else if (arcade.tickCount(dt, [inp.tuck])) { /* held on the grid */ }
     else {
       const n = 3;
       for (let i = 0; i < n; i++) { step(dt / n, inp); if (S.warp) break; }
       if (!S.warp) { stepRivals(dt); if (!S.auto) { rivalCannons(dt); stepShots(dt); } }
     }
+    arcade.orbStep(dt);
     updateNPCs(S.level, dt, S.t);
     if (!S.auto) audio.setSpeed(S.v + S.boost, S.air);
   }
@@ -1778,13 +1862,14 @@ function frame(dt, draw) {
   const pulse = 1 + BEAT.pulse * 0.35;
   for (const h of S.edge.hoops || []) h.mesh.scale.setScalar(pulse);
   L.hoopMat.color.setHSL(0.5 + BEAT.pulse * 0.1, 1, 0.6 + BEAT.pulse * 0.3);
-  L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
   const cw = camWorld();
   for (const u of L.updaters) u(S.t, cw);
   updateCuts(dt);
   updateFX(dt);
   updateFiveFX(dt);
   hud.update(S, dt, rivals);
+  arcade.coachTick(rdt);
+  if (lapFade > 0 && !S.warp) { lapFade = Math.max(0, lapFade - rdt * 1.8); fade.material.opacity = lapFade * 0.9; }
   recap.objective(S, objectiveInfo());
   hud.live(!S.auto ? liveText(S) : '');
   holo.root.visible = !S.auto && S.mode !== 'title';
@@ -1951,4 +2036,4 @@ function sim(sec, auto = true) {
   }
   return { log };
 }
-window.__SS = { THREE, xr, sim, frame, step: (dt, inp) => { if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
+window.__SS = { arcade, BEAT, THREE, xr, sim, frame, step: (dt, inp) => { S.count = 0; if (!S.warp) arcade.orbStep(dt); if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };

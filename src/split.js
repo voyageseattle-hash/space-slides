@@ -1,6 +1,7 @@
 // Local split screen (2-4 players): per-player HUD panels laid over each
 // viewport, the viewport layout, and the join lobby.
 import { KIND_COLORS } from './level.js';
+import { powerSlot } from './hud.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th'];
@@ -28,7 +29,7 @@ export class PlayerHUD {
       <div class="pv-fork"></div>
       <div class="pv-pop"></div>
       <div class="pv-flash"></div>
-      <div class="pv-bl"><div class="pv-bar pv-hype"><i></i></div><div class="pv-ammo"></div><div class="pv-bar pv-slow"><i></i></div></div>
+      <div class="pv-bl"><div class="pv-bar pv-hype"><i></i></div><div class="pv-ammo"></div><div class="pv-pow"></div><div class="pv-bar pv-slow"><i></i></div></div>
       <div class="pv-bc"><b class="pv-speed">0</b><small>km/h</small></div>
       <div class="pv-br"><b class="pv-combo"></b><b class="pv-score">0</b></div>
       <div class="pv-done"></div>`;
@@ -52,6 +53,8 @@ export class PlayerHUD {
   }
   trick(t, shown) { this.pop(`${t.name}${shown ? ' +' + shown : ''}`, t.color || '#ffd05e'); }
   course(text, color) { this.pop(text, color); }
+  feed(text, color, quiet) { if (!quiet && text) this.pop(text, color); }
+  count(t) { this.pop(t, t === 'GO!' ? '#9fffb0' : '#ffd05e'); }
   live() {}
   objective() {}
   clearCallouts() {}
@@ -89,7 +92,7 @@ export class PlayerHUD {
     this.mapBg = bg;
   }
   update(S, dt, riders) {
-    const vel = S.v + S.boost + S.draft;
+    const vel = window.__SS?.S.count > 0 ? 0 : S.v + S.boost + S.draft;
     this.setText('.pv-speed', String(Math.round(Math.abs(vel) * 3.6)));
     this.setText('.pv-place', ORD[S.place] || '');
     this.setText('.pv-score', (S.score || 0).toLocaleString());
@@ -99,6 +102,8 @@ export class PlayerHUD {
     this.q('.pv-slow i').style.width = `${Math.round((S.slowM ?? 1) * 100)}%`;
     const a = Math.floor(S.ammo ?? 3);
     if (this.last.ammo !== a) { this.last.ammo = a; this.q('.pv-ammo').innerHTML = '<i></i>'.repeat(a) + '<i class="e"></i>'.repeat(3 - a); }
+    const pk = `${S.power}|${S.shieldT > 0}`;
+    if (this.pwKey !== pk) { this.pwKey = pk; powerSlot(this.q('.pv-pow'), S.power || (S.shieldT > 0 ? 'shield' : null), !!S.power); }
     this.el.classList.toggle('ko', S.ko > 0);
     // fork arrows
     const fk = this.q('.pv-fork');
@@ -111,7 +116,7 @@ export class PlayerHUD {
           const pos = n === 2 ? (i === 0 ? 'l' : 'r') : (i === 0 ? 'l' : i === n - 1 ? 'r' : 'm');
           const arrow = pos === 'l' ? '◀' : pos === 'r' ? '▶' : '▲';
           const name = o.edge.kind === 'secret' ? '? ? ?' : o.edge.data.name;
-          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}${i === S.choice && S.forkLock ? '<b class="lk">LOCKED</b>' : ''}</div>`;
+          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}${i === S.choice && S.forkLock ? '<b class="lk">LOCKED</b>' : o.tag ? `<b class="lk tg">${o.tag}</b>` : ''}</div>`;
         }).join('');
         fk.classList.toggle('locked', !!S.forkLock);
       }

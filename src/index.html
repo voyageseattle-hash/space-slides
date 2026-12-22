@@ -54,6 +54,68 @@ kbd.g.dpad{min-width:1.5em;padding:0 .25em}
 .link{color:var(--quiet);text-decoration:underline;text-underline-offset:3px}
 .big .mg{display:block;font:700 12px system-ui,sans-serif;letter-spacing:.06em;opacity:.75;margin-top:3px}
 @media (max-height:500px){.big .mg{display:none}}
+/* --- start menu: a glass console floating in front of the park art --- */
+#title{display:block;perspective:1400px;overflow:hidden;background:#050b1c}
+#title-art{position:absolute;inset:-3%;animation:ta-drift 40s ease-in-out infinite alternate;will-change:transform}
+#title:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,#040a1eee 0,#040a1ecc 22%,#040a1e55 44%,transparent 62%),radial-gradient(120% 90% at 70% 50%,transparent 55%,#02061899 100%)}
+#title:after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;mix-blend-mode:screen;opacity:.5;background:radial-gradient(1.5px 1.5px at 12% 22%,#fff,transparent),radial-gradient(1px 1px at 31% 71%,#bfe8ff,transparent),radial-gradient(2px 2px at 8% 84%,#ffd9a0,transparent),radial-gradient(1px 1px at 24% 44%,#fff,transparent),radial-gradient(1.5px 1.5px at 38% 12%,#d8c8ff,transparent);animation:ta-twinkle 3.5s ease-in-out infinite alternate}
+#title .panel{position:absolute;z-index:2;left:clamp(14px,3.2vw,56px);top:50%;width:clamp(310px,31vw,450px);max-height:calc(100% - clamp(16px,5vh,56px));
+  padding:clamp(14px,3vh,30px) clamp(18px,2vw,30px);gap:clamp(7px,1.5vh,14px);overflow:hidden auto;scrollbar-width:none;
+  transform:translateY(-50%) rotateY(7deg);transform-origin:0 50%;transform-style:preserve-3d;border-radius:28px;
+  background:linear-gradient(160deg,#16275cd9 0,#0a1436e6 45%,#070d28f0 100%);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);
+  border:1.5px solid #8fdcff55;box-shadow:0 0 0 1px #03081a,inset 0 1px 0 #ffffff40,inset 0 0 46px #4fd8ff1c,0 30px 70px #000a,0 0 60px #3a7dff33,22px 0 50px -20px #59eafa40;
+  animation:ta-in .8s cubic-bezier(.2,.9,.25,1) both}
+#title .panel::-webkit-scrollbar{display:none}
+#title .panel:before{content:"";position:absolute;inset:0 0 auto 0;height:42%;border-radius:28px 28px 60% 60%/28px 28px 22% 22%;pointer-events:none;background:linear-gradient(#ffffff16,transparent)}
+#title .logo{font-size:clamp(40px,min(5.4vw,10vh),78px);letter-spacing:.01em;color:#fff;transform:translateZ(40px);
+  text-shadow:0 1px 0 #ffd9c2,0 2px 0 #ffb48a,0 3px 0 #ff9460,0 4px 0 #ff7a3d,0 5px 0 #e3602a,0 6px 0 #c44c1c,0 9px 14px #0009,0 0 34px #ff7a3d66}
+#title .logo b{background:linear-gradient(#fff3b8 8%,#ffd05e 45%,#ffab2e 78%,#ff8a1f);-webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:none;filter:drop-shadow(0 1px 0 #d9881c) drop-shadow(0 2px 0 #b9690f) drop-shadow(0 3px 0 #8f4c08) drop-shadow(0 7px 8px #0008)}
+#title .tag{font-size:clamp(13px,1.9vh,18px);margin:0 0 clamp(0px,.8vh,8px);color:#cfe4ff;letter-spacing:.02em}
+#title .big{position:relative;overflow:hidden;border-radius:18px;padding:clamp(8px,1.7vh,16px) 20px;font-size:clamp(19px,3vh,27px);color:#2a1300;transform:translateZ(22px);
+  background:linear-gradient(#ffe9a0 0,#ffd05e 38%,#ffb637 100%);border:1px solid #fff3c4;
+  box-shadow:0 7px 0 #b9650f,0 8px 0 #7a3f06,0 16px 22px #0008,inset 0 2px 0 #fff8,inset 0 -6px 12px #e0871c66,0 0 26px #ffc24a33;
+  transition:transform .14s cubic-bezier(.2,.9,.3,1.4),box-shadow .14s,filter .14s}
+#title .big:after{content:"";position:absolute;top:0;bottom:0;width:38%;left:-60%;transform:skewX(-22deg);pointer-events:none;background:linear-gradient(90deg,transparent,#fff7,transparent);animation:ta-shine 5s ease-in-out infinite}
+#title .big.alt:after{animation-delay:.5s}#title .big.party:after{animation-delay:1s}
+#title .big:hover,#title .big:focus-visible{transform:translateZ(40px) translateY(-3px) scale(1.025);filter:brightness(1.08) saturate(1.1)}
+#title .big:active{transform:translateZ(14px) translateY(5px);box-shadow:0 2px 0 #b9650f,0 3px 0 #7a3f06,0 6px 10px #0008,inset 0 2px 0 #fff8}
+#title .big.alt{color:#04213a;background:linear-gradient(#c4fbff 0,#59eafa 40%,#2bc4e6 100%);border-color:#e2fdff;box-shadow:0 7px 0 #17809c,0 8px 0 #0b4d61,0 16px 22px #0008,inset 0 2px 0 #fff9,inset 0 -6px 12px #1aa0c466,0 0 26px #59eafa40}
+#title .big.alt:active{box-shadow:0 2px 0 #17809c,0 3px 0 #0b4d61,0 6px 10px #0008,inset 0 2px 0 #fff9}
+#title .big.party{color:#2a0440;background:linear-gradient(120deg,#ff8fdc 0,#ff6fc8 35%,#b58bff 100%);border-color:#ffd9f4;box-shadow:0 7px 0 #8a3aa8,0 8px 0 #53206a,0 16px 22px #0008,inset 0 2px 0 #fff9,inset 0 -6px 12px #7a3dc466,0 0 26px #ff6fc840}
+#title .big.party:active{box-shadow:0 2px 0 #8a3aa8,0 3px 0 #53206a,0 6px 10px #0008,inset 0 2px 0 #fff9}
+#title .big.vr-btn{color:#04213a;background:linear-gradient(#e8fff4,#7ff6c8 45%,#39d6a0);border-color:#eafff6;box-shadow:0 7px 0 #1f8f6a,0 8px 0 #0e5740,0 16px 22px #0008,inset 0 2px 0 #fff9}
+#title .big .mg{font-size:clamp(10px,1.5vh,12px);opacity:.8}
+#title .label{font-size:clamp(11px,1.6vh,13px);letter-spacing:.18em;text-transform:uppercase;color:#9fc4ea;margin:clamp(2px,.8vh,8px) 0 -2px;display:flex;align-items:center;gap:10px}
+#title .label:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#8fdcff66,transparent)}
+#title .row{gap:8px;transform:translateZ(14px)}
+#title .lvl{position:relative;border-radius:14px;padding:clamp(5px,1.1vh,10px) 4px;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);border-bottom:1px solid color-mix(in srgb,var(--c) 55%,transparent);
+  background:linear-gradient(color-mix(in srgb,var(--c) 26%,#101c44),#0a1230 70%);box-shadow:0 4px 0 color-mix(in srgb,var(--c) 60%,#000),0 9px 14px #0008,inset 0 1px 0 #fff3;
+  transition:transform .14s cubic-bezier(.2,.9,.3,1.4),box-shadow .14s}
+#title .lvl b{font-size:clamp(17px,2.8vh,24px);text-shadow:0 2px 0 #0008,0 0 16px var(--c)}
+#title .lvl span{font-size:clamp(9px,1.35vh,11px);line-height:1.15;color:#d6e6fa;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:2.3em}
+@media (min-width:721px){#title-art{background-position:22% 50%!important;left:22%!important}}
+#title .lvl:hover,#title .lvl:focus-visible{transform:translateY(-4px) scale(1.06);background:linear-gradient(color-mix(in srgb,var(--c) 45%,#101c44),#0a1230 80%);box-shadow:0 6px 0 color-mix(in srgb,var(--c) 60%,#000),0 14px 20px #000a,0 0 22px color-mix(in srgb,var(--c) 60%,transparent),inset 0 1px 0 #fff5}
+#title .lvl:active{transform:translateY(2px);box-shadow:0 1px 0 color-mix(in srgb,var(--c) 60%,#000),inset 0 1px 0 #fff3}
+#title .stats{font-size:clamp(11px,1.6vh,13px);color:#bcd3ee}
+#title .stats:empty{display:none}
+#title .links{margin-top:clamp(2px,1vh,10px);padding-top:clamp(6px,1.2vh,12px);gap:8px;flex-wrap:wrap;border-top:1px solid #8fdcff26}
+#title .link{text-decoration:none;font-weight:800;font-size:clamp(11px,1.6vh,13px);color:#d6e6fa;padding:6px 12px;border-radius:999px;background:#ffffff10;border:1px solid #ffffff22;box-shadow:inset 0 1px 0 #fff2;transition:background .15s,transform .15s}
+#title .link:hover,#title .link:focus-visible{background:#59eafa33;border-color:#8fdcff88;transform:translateY(-1px)}
+/* big screens: the console grows with the display instead of staying phone-sized */
+@media (min-width:1500px) and (min-height:850px){#title .panel{zoom:1.3}}
+@media (min-width:2300px) and (min-height:1300px){#title .panel{zoom:1.7}}
+@keyframes ta-drift{from{transform:scale(1.02) translate(-.6%,.4%)}to{transform:scale(1.09) translate(1%,-.8%)}}
+@keyframes ta-twinkle{to{opacity:.2}}
+@keyframes ta-shine{0%,62%{left:-60%}88%,100%{left:130%}}
+@keyframes ta-in{from{opacity:0;transform:translateY(-50%) translateX(-40px) rotateY(24deg)}}
+@media (max-height:520px){#title .big .mg{display:none}#title .tag{display:none}#title .logo{font-size:clamp(30px,9vh,44px)}#title .logo b{display:inline;margin-left:.25em}}
+@media (max-width:720px){
+  #title:before{background:linear-gradient(transparent 0,#040a1e66 22%,#040a1eee 46%)}
+  #title .panel{left:10px;right:10px;width:auto;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));max-height:calc(100% - 20px);transform:none;animation:none;border-radius:24px}
+  #title-art{inset:-3% -3% 38% -3%}
+}
+@media (prefers-reduced-motion:reduce){#title-art,#title .big:after,#title:after{animation:none}}
 .big.alt{background:#59eafa;color:#04223a;box-shadow:0 6px 0 #1a8fb0}
 .stats{color:var(--gold);font-size:14px}
 
@@ -257,7 +319,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 #flash.on{animation:fl .5s ease-out}
 @keyframes fl{0%{opacity:1}100%{opacity:0}}
 @media (max-height:500px) and (orientation:landscape){.panel{padding:16px 24px;gap:10px}.logo{font-size:40px}.big{padding:10px 18px;font-size:21px}.tag{display:none}#place{font-size:40px}#speed{font-size:36px}#score{font-size:26px}#tl{top:calc(8px + env(safe-area-inset-top))}}
-@media (max-width:720px){#title{grid-template-columns:1fr;grid-template-rows:34vh 1fr}#title-art{order:-1}.panel{padding:20px}#place{font-size:44px}#speed{font-size:40px}#score{font-size:28px}}
+@media (max-width:720px){.panel{padding:20px}#place{font-size:44px}#speed{font-size:40px}#score{font-size:28px}}
 @media (prefers-reduced-motion:reduce){#pop.on,#level-card.on,#results.on{animation-duration:.01s}}
 
 /* v3.11: objective strip, trick cards, course tags, recap */
@@ -333,6 +395,65 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 #recap .card .v{text-shadow:0 2px 0 #1a0f3a,0 4px 0 #0d0824,0 6px 10px #000a}
 #recap .bars{box-shadow:inset 0 2px 4px #000a}
 @media (prefers-reduced-motion:reduce){#obj{transform:translateX(-50%)}}
+
+#fork .tg{letter-spacing:.12em;font-size:12px;opacity:.95}#fork .arrow.sel .tg{color:#071526}
+/* ===== game.css: race layer (feed, countdown, pump, powers, coach) ===== */
+#feed{height:24px;margin-top:4px;font:400 20px/24px var(--disp);letter-spacing:.02em;text-shadow:0 2px 0 #0d0824,0 4px 10px #000}
+#feed.quiet{font:800 15px/24px Nunito,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#feed.on{animation:feed .35s cubic-bezier(.2,1.5,.4,1)}
+@keyframes feed{0%{transform:translateX(-24px) scale(.8);opacity:0}100%{transform:none;opacity:1}}
+#count{position:absolute;left:50%;top:40%;font:400 clamp(90px,16vw,180px)/1 var(--disp);color:var(--gold);opacity:0;text-shadow:0 4px 0 #ffffff66,0 10px 0 #7a3a08,0 18px 40px #000c;transform:translate(-50%,-10%)}
+#count.go{color:#9fffb0;text-shadow:0 4px 0 #ffffff88,0 10px 0 #0b6a3a,0 0 70px #9fffb0}
+#count.on{animation:count .8s cubic-bezier(.2,1.3,.4,1) forwards}
+@keyframes count{0%{opacity:0;transform:translate(-50%,-10%) scale(2.1)}22%{opacity:1;transform:translate(-50%,-10%) scale(1)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-10%) scale(.8)}}
+#pumpn{height:26px;font:400 calc(18px + var(--n,0)*1px)/26px var(--disp);color:#9fffb0;text-shadow:0 2px 0 #0b4a2a,0 0 calc(var(--n,0)*3px) #9fffb0}
+#pow,.pv-pow{display:none;align-items:center;gap:8px;color:var(--pw)}
+#pow.has,.pv-pow.has{display:flex}
+#pow svg,.pv-pow svg{width:46px;height:46px;padding:8px;border-radius:50%;box-sizing:border-box;background:radial-gradient(circle at 50% 30%,#1b2f6a,#060d22);box-shadow:inset 0 2px 0 #ffffff33,0 0 0 3px var(--pw),0 0 18px var(--pw);filter:drop-shadow(0 2px 0 #0008)}
+#pow b,.pv-pow b{font:400 20px var(--disp);text-shadow:0 2px 0 #0d0824}
+#pow:not(.held) svg{box-shadow:inset 0 2px 0 #ffffff33,0 0 0 3px color-mix(in srgb,var(--pw) calc(var(--k)*100%),#ffffff20)}
+#pow.held svg{animation:powin .4s cubic-bezier(.2,1.7,.4,1)}
+@keyframes powin{0%{transform:scale(0) rotate(-90deg)}100%{transform:none}}
+#pow{position:absolute;left:24px;bottom:130px}
+.pv-pow svg{width:32px;height:32px;padding:6px}.pv-pow b{font-size:14px}
+#coach{position:absolute;left:50%;bottom:150px;transform:translate(-50%,12px);padding:10px 20px;border-radius:16px;background:#06122ae0;border:2px solid #7ff6ff66;font:800 18px Nunito,system-ui,sans-serif;color:#fff;opacity:0;transition:opacity .25s,transform .25s;box-shadow:inset 0 1px 0 #ffffff33,0 10px 26px #000a;text-align:center;max-width:80vw}
+#coach.on{opacity:1;transform:translate(-50%,0)}
+#coach.ok{border-color:#9fffb0;background:#0b4a2ae0}#coach.ok::after{content:" ✓";color:#9fffb0}
+#hud.mapopen #coach,#hud.mapopen #count{display:none}
+body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bottom:150px}
+.title-opts{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.title-opts .tog{padding:8px 12px;font-size:14px}
+@media (max-height:500px){#pow{bottom:96px}#pow svg{width:36px;height:36px}#feed{font-size:16px;height:20px}}
+/* callouts: one in the middle, course tags under the objective, small wins by the score */
+#course{top:92px}
+#level-card{left:28px;top:auto;bottom:190px;transform:none;text-align:left;width:auto;max-width:44vw}
+#level-card.on{animation:lcard 3.6s ease forwards}
+#level-card h1{font-size:clamp(34px,4.6vw,60px)}
+@keyframes lcard{0%{opacity:0;transform:translateX(-40px)}10%,78%{opacity:1;transform:none}100%{opacity:0;transform:translateX(-14px)}}
+#draft{bottom:112px;font-size:13px}
+#ticks{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font:400 22px/1.15 var(--disp);text-shadow:0 2px 0 #0d0824,0 4px 10px #000c}
+#ticks div{animation:tick 1.1s ease-out forwards}
+@keyframes tick{0%{opacity:0;transform:translateX(24px) scale(.8)}15%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
+@media (max-height:500px){#course{top:70px;font-size:18px}#level-card{bottom:120px}#ticks{font-size:16px}}
+/* pause: two columns, moulded buttons, nothing to scroll */
+.pausep{scrollbar-width:none;border-radius:28px!important;box-shadow:inset 0 2px 0 #ffffff40,inset 0 -4px 0 #0006,0 8px 0 #060b1e,0 34px 70px #000c,0 0 70px #59eafa30!important}
+.pausep::-webkit-scrollbar{display:none}
+.pausep .ghost{border:0;background:linear-gradient(180deg,#33477f,#1c2a58);box-shadow:inset 0 1px 0 #ffffff55,inset 0 -2px 0 #0004,0 4px 0 #0b1330,0 9px 16px #0007;transition:transform .1s,box-shadow .1s,filter .15s}
+.pausep .ghost:hover,.pausep .ghost:focus-visible{filter:brightness(1.22);transform:translateY(-2px)}
+.pausep .ghost:active{transform:translateY(4px);box-shadow:inset 0 2px 4px #0008,0 0 0 #0b1330}
+#pause-sub .st{background:#050b20b0;box-shadow:inset 0 3px 8px #000b,0 1px 0 #ffffff2a;border-color:#0000}
+#pause-map{box-shadow:inset 0 3px 10px #000c,0 1px 0 #ffffff2a}
+.pausep .grid2 .tog[data-setting=difficulty]{grid-column:1/-1}
+@media (min-width:820px){
+  .pausep{width:min(920px,94vw)!important;display:grid!important;grid-template-columns:1fr 1fr;column-gap:30px!important;align-items:center;transform:perspective(1400px) rotateX(3deg)}
+  .pausep .ph{grid-column:1;grid-row:1/span 6;margin:0}
+  .pausep>:not(.ph){grid-column:2}
+  .pausep .stats:empty{display:none}
+}
+.pausep .quit{text-align:center}.pausep .grid3 .ghost{white-space:nowrap;padding-inline:8px;font-size:15px}
+@media (max-height:520px) and (min-width:820px){.pausep{padding:12px 22px!important;gap:6px!important;max-height:96vh!important}.pausep .ghost{padding:5px 10px!important;min-height:0}.pausep .big{padding:7px!important}.pausep .grid2,.pausep .grid3{gap:6px}}
+#title-art{-webkit-mask-image:linear-gradient(90deg,#0000,#000 16%);mask-image:linear-gradient(90deg,#0000,#000 16%)}
+@media (max-width:720px){#title-art{-webkit-mask-image:none;mask-image:none}}
 </style>
 </head>
 <body>
@@ -340,7 +461,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 <div id="app"></div>
 
 <div id="hud" hidden>
-  <div id="tl"><div id="place">4th</div><div id="slide"></div><div id="timer"></div></div>
+  <div id="tl"><div id="place">4th</div><div id="slide"></div><div id="timer"></div><div id="feed"></div></div>
   <button id="pausebtn" aria-label="Pause">❚❚</button>
   <canvas id="minimap" width="400" height="260" hidden></canvas>
   <div id="maphint" hidden>DRAG OR STEER TO SPIN · <span data-act="map"></span> CLOSES</div>
@@ -353,12 +474,15 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
   <div id="trick"></div>
   <div id="course"></div>
   <div id="trickline"></div>
+  <div id="count"></div>
+  <div id="coach"></div>
+  <div id="pow"></div>
   <div id="draft" hidden>SLIPSTREAM</div>
   <div id="bl"><div id="hype"><small>HYPE <span class="rk">READY · <span data-act="hype"></span></span></small><div id="hypebar"><div id="hypefill"></div></div></div><div id="meters"><div id="ammo" title="Water cannon"></div><small class="mk"><span data-act="cannon"></span></small><div id="slowm"><small>SLO-MO <span data-act="slow"></span></small><div id="slowbar"><div id="slowfill"></div></div></div></div></div>
   <div id="slowfx"></div>
   <button id="hypebtn">HYPE</button>
-  <div id="bc"><div id="speed">0</div><small>km/h</small></div>
-  <div id="br"><div id="combo"></div><div id="score">0</div></div>
+  <div id="bc"><div id="speed">0</div><small>km/h</small><div id="pumpn"></div></div>
+  <div id="br"><div id="ticks"></div><div id="combo"></div><div id="score">0</div></div>
   <div id="flash"></div>
 </div>
 
@@ -370,7 +494,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
     <button class="big alt" id="endless">Endless ∞<small class="mg">Keep your flow alive · beat your best</small></button>
     <button class="big party" id="party-open">Party · 2–4 players<small class="mg">Split screen · most points wins each round</small></button>
     <button class="big vr-btn" hidden>Ride in VR</button>
-    <div class="label">Or start at a level</div>
+    <div class="title-opts"><div class="label">Or start at a level</div><button class="ghost tog" data-setting="difficulty"></button></div>
     <div class="row" id="level-pick"></div>
     <div class="stats"></div>
     <div class="links"><button class="link" data-open="help">How to play</button><button class="link" data-open="controls">Controls</button><button class="link" data-open="credits">Music credits</button></div>
@@ -396,12 +520,14 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 <div id="help" class="overlay" hidden>
   <div class="panel help">
     <h2>How to play</h2>
-    <p><b>Race:</b> a 5-park tour. Win each heat against 3 rivals and earn 3 medals per park (Win, Stunts, Route) to raise your tour rank. <b>Endless:</b> keep your Flow meter alive as zones speed up. <b>Party:</b> 2 to 4 split screen, most points wins each round.</p>
+    <p><b>Race:</b> a 5-park tour, two laps a park. Win each heat against Nova, Blitz and Mochi and earn 3 medals per park (Win, Stunts, Route) to raise your tour rank. <b>Endless:</b> keep your Flow meter alive as zones speed up. <b>Party:</b> 2 to 4 split screen, most points wins each round.</p>
     <p><b>Lean:</b> <span data-act="steer"></span>. Lean far enough and you roll right over the top.</p>
     <p><b>Forks:</b> push left or right to pick a branch. Each push moves one branch, and the pick locks in just before the split.</p>
     <p><b>Tricks</b> (yours, gold TRICK cards): in the air steer to spin, hold tuck to front flip, hold brake to backflip, press cannon to grab. Land flips upright and on the beat. On the tube: roll over the top on purpose, chain rolls, hold a wall ride or a ceiling ride. Loops and corkscrews are the course (small COURSE tag).</p>
     <p><b>Big launches:</b> listen for the swell, then steer through the 3 stunt hoops in the air.</p>
-    <p><b>Tuck</b> for speed: <span data-act="tuck"></span>. <b>Brake:</b> <span data-act="brake"></span>.</p>
+    <p><b>Beat pump:</b> tap <span data-act="tuck"></span> as the ring closes on your tube, right on the beat. Each tap in a row surges harder, up to ×8. Tap it on GO for a rocket start.</p>
+    <p><b>Power orbs</b> hold one power at a time. Press <span data-act="cannon"></span> to use it: shield, magnet, wave or rocket.</p>
+    <p><b>Hold tuck</b> for speed: <span data-act="tuck"></span>. <b>Brake:</b> <span data-act="brake"></span>.</p>
     <p><b>Hoops</b> give boost. Hit them on the beat for PERFECT.</p>
     <p><b>Spinners:</b> line up with the gap or you splash.</p>
     <p><b>Water cannon</b> <span data-act="cannon"></span> knocks riders off their tubes. Ram them from behind to bump them. Hold <b>brake</b> once stopped to paddle backwards.</p>
@@ -440,6 +566,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
       <button class="ghost tog" data-setting="roll"></button>
       <button class="ghost tog" data-setting="comfort"></button>
       <button class="ghost tog" data-setting="muted"></button>
+      <button class="ghost tog" data-setting="difficulty"></button>
     </div>
     <div class="grid3">
       <button class="ghost" data-open="controls">🎮 Controls</button>

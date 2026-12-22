@@ -40,7 +40,7 @@ function makeSun(level, add, pos, radius, c1, c2) {
       void main(){ vec3 d = normalize(vP); float t = uTime*0.06;
         float a = fbm3l(d*4. + vec3(t, -t, t*0.5)); float b = fbm3l(d*9. + a*2. - t*2.);
         float cells = pow(1. - abs(2.*b - 1.), 3.);
-        vec3 V = normalize(cameraPosition - vW); float limb = pow(1. - max(dot(normalize(vN), V), 0.), 2.);
+        vec3 V = normalize(cameraPosition - vW); float limb = pow(max(1. - max(dot(normalize(vN), V), 0.), 0.), 2.);
         vec3 col = mix(uA, uB, a) * (0.9 + cells*0.9) + vec3(1., 0.95, 0.8) * pow(b, 4.) * 1.2 + uB * limb * 1.4;
         gl_FragColor = vec4(col * (1.15 + 0.25*uBeat*uEnergy), 1.); }`,
   });
@@ -79,7 +79,7 @@ function makePlanet(level, add, pos, radius, cols, sun, ring) {
         vec3 col = mix(uA, uB, band); col = mix(col, uC, band2*0.35);
         float storm = smoothstep(0.72, 0.9, fbm3l(d*vec3(5.,12.,5.) + 3.)); col = mix(col, vec3(1.), storm*0.35);
         float dl = dot(n, uL); float lit = smoothstep(-0.25, 0.6, dl);
-        vec3 V = normalize(cameraPosition - vW); float rim = pow(1. - max(dot(n, V), 0.), 2.5);
+        vec3 V = normalize(cameraPosition - vW); float rim = pow(max(1. - max(dot(n, V), 0.), 0.), 2.5);
         col = col * (0.06 + lit) + uC * rim * (0.25 + lit) * 1.3;
         gl_FragColor = vec4(col, 1.); }`,
   });
@@ -191,7 +191,7 @@ function makeJellies(level, add, centers, sizes, colors) {
         gl_Position = projectionMatrix*viewMatrix*vec4(w,1.); }`,
     fragmentShader: /* glsl */`uniform float uTime, uBeat; varying vec3 vC; varying float vF, vT; varying vec3 vNl, vWp;
       void main(){ vec3 V = normalize(cameraPosition - vWp);
-        float rim = pow(1. - abs(dot(normalize(vNl), V)), 1.8);
+        float rim = pow(max(1. - abs(dot(normalize(vNl), V)), 0.), 1.8);
         float bell = 0.12 + rim*1.1 + 0.25*smoothstep(0.3, 0.0, vNl.y);
         float tent = (1. - vF)*0.5 + 0.6*pow(0.5 + 0.5*sin(vF*18. - uTime*3.), 6.);
         float v = mix(bell, tent, vT) * (0.8 + 0.6*uBeat);
@@ -297,7 +297,7 @@ export function addSetPieces(level, group) {
         void main(){ vec3 n = normalize(gl_FrontFacing ? vN : -vN); vec3 V = normalize(cameraPosition - vW);
           float s = smoothstep(0.47, 0.53, abs(fract(vUv.x*16.) - .5)*2.);
           vec3 c = mix(vec3(1.,.46,.24), vec3(1.,.95,.9), s);
-          float fres = pow(1. - max(dot(n, V), 0.), 3.);
+          float fres = pow(max(1. - max(dot(n, V), 0.), 0.), 3.);
           c = c*(0.55 + 0.45*abs(n.y)) + textureCube(uEnv, reflect(-V, n)).rgb*(0.15 + fres*0.7);
           float lip = smoothstep(0.96, 1.0, vUv.y);
           float chase = step(0.5, fract(vUv.x*32. - uBeatT*0.25));
@@ -360,7 +360,7 @@ export function addSetPieces(level, group) {
       fragmentShader: /* glsl */`uniform samplerCube uEnv; uniform float uBeat, uTime; varying vec3 vN, vW, vP;
         void main(){ vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); vec3 V = normalize(cameraPosition - vW);
           if (dot(n, V) < 0.) n = -n;
-          float f = pow(1. - max(dot(n, V), 0.), 2.);
+          float f = pow(max(1. - max(dot(n, V), 0.), 0.), 2.);
           vec3 refl = textureCube(uEnv, reflect(-V, n)).rgb; vec3 refr = textureCube(uEnv, refract(-V, n, 0.7)).rgb;
           vec3 col = vec3(0.2,0.75,1.)*0.35 + refr*vec3(0.6,1.,1.2)*0.9 + refl*f*1.6 + vec3(0.7,0.95,1.)*f*(0.5 + uBeat);
           col += vec3(0.5,0.9,1.) * pow(0.5 + 0.5*sin(vP.y*4. - uTime*2.), 8.) * 0.4;
@@ -477,7 +477,7 @@ export function addSetPieces(level, group) {
     transparent: true, depthWrite: false, uniforms: { uEnv: ENV, uTime: { value: 0 }, ...MU }, vertexShader: /* glsl */`varying vec3 vN, vW;
       void main(){ vN = normalize(mat3(modelMatrix*instanceMatrix)*normal); vec4 w = modelMatrix*instanceMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
     fragmentShader: GLSL_LIB + /* glsl */`uniform samplerCube uEnv; uniform float uBeat; varying vec3 vN, vW;
-      void main(){ vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW); float f = pow(1. - max(dot(n, V), 0.), 2.2);
+      void main(){ vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW); float f = pow(max(1. - max(dot(n, V), 0.), 0.), 2.2);
         vec3 col = textureCube(uEnv, reflect(-V, n)).rgb * (0.4 + f) + hue(fract(f*1.2 + n.y*0.3)) * f * 0.7 + vec3(1.) * pow(max(dot(reflect(-V, n), normalize(vec3(.45,.8,.4))), 0.), 60.);
         gl_FragColor = vec4(col * (1. + 0.4*uBeat), 0.12 + f*0.75); }`,
   });
