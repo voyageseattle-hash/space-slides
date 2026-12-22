@@ -81,7 +81,7 @@ function burst(colors, count = 70, speed = 9, o = S) {
 }
 function celebrate(n) { for (let i = 0; i < n; i++) { _v.copy(S.p).addScaledVector(LEGS[S.leg].fwd, 60 + Math.random() * 70); _v.x += (Math.random() - .5) * 90; _v.z += (Math.random() - .5) * 90; _v.y += 15 + Math.random() * 40; fireworks.launch(_v, PARTY[Math.random() * 6 | 0], PARTY[Math.random() * 6 | 0], 35 + Math.random() * 35); } }
 const arcade = createArcade({ S, players: [{ st: S, mesh: S.mesh }], rivals, scene, audio, music, BEAT, save, persist, withPlayer: (i, f) => f(), humans: () => [S], addScore, stat, rumble, burst, celebrate, shots,
-  cur: () => 0, hud: () => hud, split: () => 1, key: (k) => menus.key(k) ?? '', hex: hexCol, coachEl: null, inVR: () => false, setFlash: (v) => { flash = Math.max(flash, v); }, each: (f) => f(hud, 0),
+  cur: () => 0, hud: () => hud, split: () => 1, device: () => menus.device, key: (k) => menus.key(k) ?? '', hex: hexCol, coachEl: null, inVR: () => false, setFlash: (v) => { flash = Math.max(flash, v); }, each: (f) => f(hud, 0),
   bumpHype: (n) => bumpCombo(0, n), keepCombo: bumpCombo, trail: () => { _v.copy(S.vel).multiplyScalar(-0.3); particles.emit(S.p, _v, _col.setRGB(1.4, 0.7, 0.2), 0.5, 0.45); } });
 
 // a blob under every rider: it's how you judge a landing

@@ -6,12 +6,12 @@
 //    fewer fireworks, very little shake.
 // localStorage "ss-calm" = "1" lets the intro (boot.html) know before we load.
 export const CALM = { on: false };
-export const SOFT = { uSoft: { value: 0.92 } };
+export const SOFT = { uSoft: { value: 0.94 } };
 const GAP = 0.55;                       // seconds between flashes
 let last = -9, shown = 0;
 
 export function setCalm(on) {
-  CALM.on = !!on; SOFT.uSoft.value = on ? 1 : 0.92;
+  CALM.on = !!on; SOFT.uSoft.value = on ? 1 : 0.94;
   try { if (on) localStorage.setItem('ss-calm', '1'); else localStorage.removeItem('ss-calm'); } catch {}
 }
 // What the player set, or their system's reduced-motion wish until they choose.

@@ -232,3 +232,15 @@ An obstacle course on the same inflatable, part pinball table and part marble ru
 - `look.js`: one mesh per collider. Orange and white stripes always mean "this knocks you off". Shared tube and sign parts come from `src/wheel/` (what's left of an earlier test).
 - `dress.js`: rewords help, tricks and control names while it runs, and returns the undo.
 - Test hook: `window.__GT` once it has been picked (`pilot(true)`, `sim(dt, draw)`, `S.cp`).
+
+## Outside view (src/outside.js)
+- Camera button cycles Chase, Outside, First person (`save.settings.view`). Outside is a drone about 15 m back and 8 m up on the outer side of the curve. Its "up" follows the tube, so left stays left even upside down. Works in Party; never in VR.
+- In Chase view it also swings out by itself for loops, corkscrews, spirals and drops, plus a wide shot after 14 s without one (pause menu > Outside shots). `clearRun()` only allows a shot if there is no gate, jump or fork in the way, and ends it before the next one.
+- `PEEK` in tubes.js opens the camera-facing side of your own slides (the light ribs stay) and melts anything between camera and rider.
+
+## Flash safety (src/calm.js)
+- Guideline: no more than 3 flashes a second (WCAG 2.3.1). Always on: `safeFlash`/`flashGate` space out screen flashes, light patterns step once a beat, `rush()` in tubes.js pulls detail close to a fast camera into long streaks, and the final pass in fx.js leans each area's brightness toward its recent average. That limiter must run even when bloom is off, and Party goes through it too.
+- "Reduce flashing" (`save.settings.calm`, mirrored to localStorage `ss-calm` for the intro; defaults to the system's reduced-motion setting) makes all of it stronger.
+- The warning card (#warn) shows after the intro on every launch.
+- VR does not go through the limiter: only the shader part applies there.
+- New effects: never pulse a large area faster than the beat, and never add a strobe.

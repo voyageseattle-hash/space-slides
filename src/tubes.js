@@ -45,7 +45,7 @@ const HEAD = GLSL_LIB + /* glsl */`
   uniform float uPeek, uSelf; uniform vec3 uPeekAt;
   uniform float uSoft;
   // 0..1: detail this close, at this speed, would strobe. Flatten it. (calm.js)
-  float rush(vec3 w){ return uSoft * smoothstep(34., 12., distance(cameraPosition, w)) * smoothstep(10., 26., uSpeed); }
+  float rush(vec3 w){ return uSoft * smoothstep(30. + 30.*step(0.99, uSoft), 12. + 14.*step(0.99, uSoft), distance(cameraPosition, w)) * smoothstep(10., 26., uSpeed); }
   // From outside, anything between the camera and the rider melts away, and so
   // does whatever slide the camera itself is flying through.
   bool inTheWay(vec3 w){
@@ -249,7 +249,10 @@ export function tubeMaterials(o) {
         float gloss; vec3 emit;
         vec3 base = wallPattern(th, u, s, n, V, gloss, emit);
         float rs = rush(vW);
-        base = mix(base, mix(uColor, uC3, 0.4)*0.32, rs*0.8); emit *= 1. - 0.75*rs; gloss *= 1. - 0.6*rs;
+        // rushing past: the same pattern pulled out into long streaks, so it moves without strobing
+        if (rs > 0.01) { float g2; vec3 e2; vec3 b2 = wallPattern(th, u, s*0.08 + 31., n, V, g2, e2);
+          b2 = mix(b2, mix(uColor, uC3, 0.4)*0.3, 0.3) * (0.78 + 0.5*n3(vec3(u*110., s*0.05, uSeed*7.)));
+          base = mix(base, b2, rs); emit = mix(emit, e2*0.6, rs); gloss *= 1. - 0.6*rs; }
         // moulded panel seams and a little per-panel variation: gives scale and speed
         vec2 pg = vec2(u*24., s/2.); vec2 pf = fract(pg);
         float seam = smoothstep(0.03, 0.0, min(pf.x, 1.-pf.x)) * 0.5 + smoothstep(0.02, 0.0, min(pf.y, 1.-pf.y));
@@ -435,7 +438,9 @@ export function tubeMaterials(o) {
         float sparkle = step(0.86, n3(vec3(p.x*9., p.y*3.2, t*3.))) * pow(max(dot(Rf, L), 0.), 12.);
         col += vec3(1., 0.97, 0.9) * (glint*2.5 + sparkle*1.6*(1. + uBeat));
 
-        col = mix(col, body + uTint*0.1, rs*0.85);
+        // up close the surface becomes long flow lines
+        float stk = n3(vec3(p.x*6., p.y*0.05, 1.)), stf = n3(vec3(p.x*15., p.y*0.045, 5.));
+        col = mix(col, body*(0.75 + 0.6*stk) + uTint*0.08 + vec3(0.75, 0.95, 1.)*smoothstep(0.62, 0.95, stf)*0.5, rs*0.9);
         // foam: streaks carried by the flow, a line at the waterline, and rider wakes
         float fn = fbm3l(vec3(p.x*1.7, p.y*0.38, t*0.5));
         float foam = smoothstep(0.66, 0.84, fn + (1. - edge)*0.16) * 0.4;

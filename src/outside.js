@@ -20,7 +20,7 @@ const SHOTS = {
   drop: { back: 12, up: 8, side: 19, look: 6, lag: 0.4, fov: 60, max: 2.4 },
   vista: { back: 24, up: 11, side: 19, look: 6, lag: 0.6, fov: 56, max: 2.8 },
 };
-const MIN = 1.3, REST = 9, VISTA = 20;
+const MIN = 1.3, REST = 7, VISTA = 14;
 const UP = new THREE.Vector3(0, 1, 0), ease = (k) => k * k * (3 - 2 * k);
 
 export function newOutside() {
@@ -36,7 +36,7 @@ function bend(S) {
 }
 // Metres of slide ahead that need no quick reactions.
 function clearRun(S) {
-  const len = S.edge.path.len; let end = len - (S.level.nodes[S.edge.to]?.to ? 30 : 130);
+  const len = S.edge.path.len; let end = len - (S.level.nodes[S.edge.to]?.to ? 30 : 175);
   for (const g of S.edge.gates || []) if (g.s > S.s - 2) { end = Math.min(end, g.s - 48); break; }
   if (S.edge.air && S.s < S.edge.air[1] + 10) end = Math.min(end, S.edge.air[0] - 70);
   return end;

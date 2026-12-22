@@ -317,6 +317,7 @@ export function createArcade(C) {
     ['fork', () => `Push ${C.key('steer')} to pick your slide`, () => S.forkLock, () => !!S.options],
     ['orb', () => 'Ride through a rainbow orb to grab a power', () => !!S.power, () => S.edge.kind !== 'entry'],
     ['power', () => `Press ${C.key('cannon')} to use it`, () => (S.stats?.powersUsed || 0) > 0, () => !!S.power],
+    ['cam', () => `Press ${C.key('camera')} to ride outside the tubes`, () => save.settings.view === 'outside', () => C.device() !== 'touch' && S.levelTime > 25 && S.edge.kind !== 'entry' && !S.options],
     ['air', () => `In the air: steer to spin, ${C.key('tuck')} or ${C.key('brake')} to flip`, () => S.tk && Math.abs(S.tk.flip) + Math.abs(S.spin) > 3, () => S.air || !!S.ff],
     ['hype', () => `Hype is full. Press ${C.key('hype')}`, () => S.hypeOn > 0, () => S.hype >= 1],
   ];

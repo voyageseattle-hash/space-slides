@@ -29,7 +29,7 @@ export class Post {
       void main(){ vec3 c = texture2D(tex, vUv).rgb; c = all(greaterThanEqual(c, vec3(0.))) ? min(c, vec3(6.)) : vec3(0.); float l = max(c.r, max(c.g, c.b));
         gl_FragColor = vec4(min(c * smoothstep(0.95, 1.6, l), vec3(3.)), 1.); }`, { tex: { value: null } });
     this.blur = quadMat(BLUR_FS, { tex: { value: null }, uDir: { value: new THREE.Vector2() } });
-    this.final = quadMat(/* glsl */`uniform sampler2D tDiffuse, tB1, tB2; uniform float uBoost, uBeat, uFlash, uBloom; varying vec2 vUv;
+    this.final = quadMat(/* glsl */`uniform sampler2D tDiffuse, tB1, tB2, tLum; uniform float uDamp, uVig; uniform float uBoost, uBeat, uFlash, uBloom; varying vec2 vUv;
       vec3 shoulder(vec3 x){ vec3 k = max(x - 0.8, 0.); return min(x, vec3(0.8)) + 0.2*(1. - exp(-k/0.2)); }
       void main(){
         vec2 c = vUv - 0.5; float r2 = dot(c, c);
@@ -44,7 +44,11 @@ export class Post {
         col.b = mix(col.b, texture2D(tDiffuse, 0.5 + c*(1. - ca)).b, 0.6);
         vec3 glow = texture2D(tB1, vUv).rgb * 0.6 + texture2D(tB2, vUv).rgb * 0.75;
         col += glow * uBloom * (1. + 0.25*uBeat);
-        col *= 1. - r2*0.4;                  // soft vignette
+        col *= 1. - r2*uVig;                  // soft vignette
+        vec4 lh = texture2D(tLum, vUv); col *= mix(1., clamp((lh.y + 0.05)/(lh.x + 0.05), 0.35, 2.4), uDamp);   // flash limiter
+        // pure red is the riskiest colour to pulse: while an area is moving in or out of red, warm it off pure
+        float rq = uDamp * mix(smoothstep(0.004, 0.05, lh.w)*0.7, 1., smoothstep(0.002, 0.02, abs(lh.z - lh.w)));
+        vec2 warm = vec2(0.5, 0.36)*col.r; col.gb = mix(col.gb, max(col.gb, warm), rq);
         // grade: a little more contrast and saturation so neon reads against deep colour
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         col = mix(vec3(lum), col, 1.18);
@@ -58,9 +62,22 @@ export class Post {
         // flashes light the rim more than the middle, so the route ahead stays readable
         col += uFlash * (0.3 + 0.7*smoothstep(0.015, 0.16, r2));
         gl_FragColor = vec4(col, 1.);
-      }`, { tDiffuse: { value: null }, tB1: { value: null }, tB2: { value: null }, uBoost: { value: 0 }, uBeat: { value: 0 }, uFlash: { value: 0 }, uBloom: { value: 0.75 } });
+      }`, { tDiffuse: { value: null }, tB1: { value: null }, tB2: { value: null }, tLum: { value: null }, uDamp: { value: 0 }, uVig: { value: 0.4 }, uBoost: { value: 0 }, uBeat: { value: 0 }, uFlash: { value: 0 }, uBloom: { value: 0.75 } });
+    // Flash limiter. A tiny picture of the frame's brightness (x) and its recent
+    // average (y); the final pass leans each area toward the average, so big
+    // areas can't pulse faster than about 3 times a second whatever causes it.
+    this.lumA = mk({ depthBuffer: false, type: THREE.HalfFloatType }); this.lumB = this.lumA.clone();
+    this.lum = quadMat(/* glsl */`uniform sampler2D tex, tPrev; uniform float uK; varying vec2 vUv;
+      void main(){ float l = 0., q = 0.;
+        for (int i = 0; i < 36; i++) { vec2 o = (vec2(float(i % 6), float(i / 6)) + 0.5)/6. - 0.5;
+          vec3 c = texture2D(tex, vUv + o*vec2(1.6/24., 1.6/14.)).rgb; c = all(greaterThanEqual(c, vec3(0.))) ? min(c, vec3(1.)) : vec3(0.);
+          l += dot(c, vec3(0.25, 0.65, 0.1));
+          vec3 e = c*c; q += max(e.r - 2.5*(e.g + e.b), 0.); }          // how much of it is pure red
+        l /= 36.; q /= 36.; vec2 h = texture2D(tPrev, vUv).yw;
+        gl_FragColor = vec4(l, mix(h.x, l, uK), q, mix(h.y, q, uK)); }`, { tex: { value: null }, tPrev: { value: null }, uK: { value: 1 } });
     this.quad = new FullScreenQuad(this.bright);
-    this._slow = 0;
+    this._slow = 0; this._t = 0;
+    this.lumA.setSize(24, 14); this.lumB.setSize(24, 14);
     this.setSize();
   }
   setSize() {
@@ -86,15 +103,34 @@ export class Post {
   }
   render(boost, flash, t = 0) {
     const r = this.renderer;
-    if (!this.enabled || r.xr.isPresenting) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
+    if (r.xr.isPresenting) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
     r.setRenderTarget(this.rtScene); r.render(this.scene, this.camera);
-    this.pass(this.bright, this.rtScene, this.a1);
-    this.pass(this.blur, this.a1, this.b1, [1, 0]); this.pass(this.blur, this.b1, this.a1, [0, 1]);
-    this.pass(this.blur, this.a1, this.b2, [1, 0]); this.pass(this.blur, this.b2, this.a2, [0, 1]);
-    this.pass(this.blur, this.a2, this.b2, [1.5, 0]); this.pass(this.blur, this.b2, this.a2, [0, 1.5]);
+    this.finish(boost, flash, t, this.enabled);
+  }
+  // Split screen: point the next render at one player's part of the frame
+  // (null = the whole frame again), then call finish() once for all of them.
+  view(q, pr = 1) {
+    const t = this.rtScene, on = !!q; q ||= { x: 0, y: 0, w: t.width / pr, h: t.height / pr };
+    t.viewport.set(q.x * pr, q.y * pr, q.w * pr, q.h * pr); t.scissor.copy(t.viewport); t.scissorTest = on;
+    this.renderer.setRenderTarget(t);
+  }
+  // bloom is the only optional part: the flash limiter always runs
+  finish(boost, flash, t, bloom) {
+    const r = this.renderer;
+    if (bloom) {
+      this.pass(this.bright, this.rtScene, this.a1);
+      this.pass(this.blur, this.a1, this.b1, [1, 0]); this.pass(this.blur, this.b1, this.a1, [0, 1]);
+      this.pass(this.blur, this.a1, this.b2, [1, 0]); this.pass(this.blur, this.b2, this.a2, [0, 1]);
+      this.pass(this.blur, this.a2, this.b2, [1.5, 0]); this.pass(this.blur, this.b2, this.a2, [0, 1.5]);
+    }
+    const dt = t - this._t; this._t = t;
+    const cut = dt < 0 || dt > 0.25;     // new ride or a stall: start from this frame
+    this.lum.uniforms.tPrev.value = this.lumA.texture; this.lum.uniforms.uK.value = cut ? 1 : 1 - Math.exp(-dt / (this.damp > 0.9 ? 0.6 : 0.42));
+    this.pass(this.lum, this.rtScene, this.lumB); [this.lumA, this.lumB] = [this.lumB, this.lumA];
     const u = this.final.uniforms;
+    u.tLum.value = this.lumA.texture; u.uDamp.value = this.damp ?? (CALM.on ? 0.97 : 0.88);
     u.tDiffuse.value = this.rtScene.texture; u.tB1.value = this.a1.texture; u.tB2.value = this.a2.texture;
-    u.uBoost.value = boost; u.uBeat.value = MU.uBeat.value; u.uFlash.value = safeFlash(flash, t); u.uBloom.value = this.strength * (CALM.on ? 0.55 : 1);
+    u.uBoost.value = CALM.on ? 0 : boost; u.uBeat.value = MU.uBeat.value; u.uFlash.value = safeFlash(flash, t); u.uBloom.value = bloom ? this.strength * (CALM.on ? 0.55 : 1) : 0;
     this.quad.material = this.final; r.setRenderTarget(null); this.quad.render(r);
   }
 }

@@ -754,7 +754,7 @@ function updateFiveFX(dt) {
 const shots = [];
 const arcade = createArcade({
   S, players, rivals, scene, audio, music, BEAT, save, persist, withPlayer, humans, addScore, stat, rumble, burst, celebrate,
-  shots, cur: () => cur, hud: () => hud, split: () => split, key: (k) => menus.key(k) ?? '', hex: (c) => hexCol(c), coachEl: document.getElementById('coach'),
+  shots, cur: () => cur, hud: () => hud, split: () => split, device: () => menus.device, key: (k) => menus.key(k) ?? '', hex: (c) => hexCol(c), coachEl: document.getElementById('coach'),
   inVR: () => !!renderer.xr.isPresenting, setFlash: (v) => { flash = Math.max(flash, v); },
   each: (f) => players.forEach((p, i) => f(p.hud, i)),
   bumpHype: (n) => bumpCombo(0, n),
@@ -1776,13 +1776,12 @@ function splitFrame(dt, rdt, draw) {
   // the 4th quarter in a 3-player game: a slow orbit around the leader
   const ov = n === 3 ? rects[3] : null;
   ovLabel.hidden = !ov;
-  renderer.setScissorTest(true);
   const pr = renderer.getPixelRatio();
   const views = players.map((p, i) => ({ i, r: rects[i] }));
   if (ov) views.push({ i: -1, r: ov });
   for (const v of views) {
     const { r } = v;
-    renderer.setViewport(r.x, r.y, r.w, r.h); renderer.setScissor(r.x, r.y, r.w, r.h);
+    post.view(r, pr);
     const draw1 = () => {
       const px = r.h * pr / (2 * Math.tan(camera.fov * Math.PI / 360));
       particles.mat.uniforms.uPx.value = px; dust.material.uniforms.uPx.value = px;
@@ -1802,8 +1801,7 @@ function splitFrame(dt, rdt, draw) {
       ovLabel.textContent = `P${li + 1} LEADS`; ovLabel.style.color = P_COLORS[li];
     }
   }
-  renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, W, H);
+  post.view(null, pr); post.damp = 0.97; post.final.uniforms.uVig.value = 0.2; post.finish(0, 0, S.t, false);
   if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
 }
 
@@ -1812,7 +1810,8 @@ window.__boot?.set(0.45);
 enterLevel(1);
 startEdge(S.level.edges[0]);
 // The warning waits under the intro and comes before the start menu, every launch.
-$('warn-ok').onclick = () => { if ($('warn').hidden) return; audio.start(); if (!music.key) music.play('title'); show('title'); };
+let warnGone = 0;
+$('warn-ok').onclick = () => { if ($('warn').hidden) return; warnGone = performance.now(); audio.start(); if (!music.key) music.play('title'); show('title'); };
 show('warn'); $('warn-ok').focus({ preventScroll: true });
 window.__boot?.set(0.7);
 
@@ -1830,6 +1829,7 @@ function frame(dt, draw) {
   if (pads.hit(9) || pads.hit(16)) {
     if (S.mode === 'ride' && !holo.expanded) pause(true);
     else if (S.mode === 'paused' && !$('pause').hidden) pause(false);
+    else if (!$('warn').hidden) $('warn-ok').click();
     else if (S.mode === 'title' && !$('title').hidden) startRide(1);
   }
   if ($('party').hidden && (input.take('Escape') || input.take('KeyP'))) { if (holo.expanded) holo.toggle(false); else if (!$('warn').hidden) $('warn-ok').click(); else if (!$('controls').hidden || !$('help').hidden || !$('credits').hidden) menus.back(); else pause(S.mode === 'ride'); }
@@ -1841,7 +1841,7 @@ function frame(dt, draw) {
   if ((input.take('KeyM') || input.take('Tab') || (input.xr.map && !S.xrMapWas) || (!inMenu && pads.actHit('map'))) && mapOK) toggleMap();
   S.xrMapWas = input.xr.map;
   if (!$('party').hidden) lobbyTick();
-  else if ($('warn').hidden && input.take('Enter') && S.mode === 'title') startRide(1);
+  else if (input.take('Enter') && $('warn').hidden && performance.now() - warnGone > 400 && S.mode === 'title') startRide(1);   // the Enter that closed the warning must not also start a ride
   if (split > 1) { splitFrame(dt, rdt, draw); return; }
 
   let inp = S.auto ? { steer: Math.sin(S.t * 0.6) * 0.5, tuck: 0, brake: 0, hype: 0 } : input.read();
@@ -1924,6 +1924,7 @@ function frame(dt, draw) {
   if (draw) {
     const vel = S.v + S.boost + S.draft;
     peek(renderer.xr.isPresenting ? null : outs[0], S, player.position);
+    post.damp = save.settings.view === 'first' ? 0.97 : null; post.final.uniforms.uVig.value = post.damp || CALM.on ? 1.1 : 0.4;   // first person: walls are closest, so the rim is calmed the most
     post.render((1 - 0.8 * Math.min(1, outs[0].k)) * Math.min(0.85, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.15 : 0)), flash, S.t);
     holo.render(renderer);
     if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
