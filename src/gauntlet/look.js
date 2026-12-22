@@ -14,7 +14,7 @@ const track = (m) => { mats.push(m); return m; };
 const VS = `varying vec3 vP, vL, vN, vW; varying vec2 vUv; void main(){ vP=position; vL=normal; vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 const LIT = `uniform samplerCube uEnv; uniform float uTime, uBeat, uBeatT; varying vec3 vP, vL, vN, vW; varying vec2 vUv;
   vec3 gloss(vec3 c, float k){ vec3 n=normalize(vN), V=normalize(cameraPosition-vW); if(dot(n,V)<0.) n=-n; vec3 L=normalize(vec3(.4,.85,.35)), r=reflect(-V,n);
-    float f=pow(1.-max(dot(n,V),0.),3.); return c*(.5+.5*max(dot(n,L),0.)+.12*n.y) + textureCube(uEnv,r).rgb*(.1+.55*f)*k + pow(max(dot(r,L),0.),46.)*.5*k + c*f*.35; }`;
+    float f=pow(max(1. - max(dot(n, V), 0.), 0.),3.); return c*(.5+.5*max(dot(n,L),0.)+.12*n.y) + textureCube(uEnv,r).rgb*(.1+.55*f)*k + pow(max(dot(r,L),0.),46.)*.5*k + c*f*.35; }`;
 const base = (o) => ({ uTime: { value: 0 }, uEnv: ENV, uHit: { value: 0 }, ...MU, ...o });
 
 // pads: colour, a pattern on top, and lamps chasing round the edge on the beat
@@ -137,7 +137,7 @@ function pool(leg, f, s, y, len, w) {
     fragmentShader: GLSL_LIB + LIT + /* glsl */`uniform vec2 uS;
       float web(vec2 p){ vec2 q=p+vec2(n3(vec3(p*.12,uTime*.25)),n3(vec3(p*.12+7.,uTime*.25)))*7.; float a=abs(sin(q.x*.32)+sin(q.y*.36+q.x*.12)); return smoothstep(.22,.0,a); }
       void main(){ vec2 e=uS-abs(vP.xy); float ed=min(e.x,e.y); float w=web(vP.xy)+.6*web(vP.yx*1.7+20.);
-        vec3 V=normalize(cameraPosition-vW), n=normalize(vec3(n3(vec3(vP.xy*.4,uTime*.7))-.5,3.,n3(vec3(vP.yx*.4,uTime*.7))-.5)); float f=pow(1.-max(dot(n,V),0.),3.);
+        vec3 V=normalize(cameraPosition-vW), n=normalize(vec3(n3(vec3(vP.xy*.4,uTime*.7))-.5,3.,n3(vec3(vP.yx*.4,uTime*.7))-.5)); float f=pow(max(1. - max(dot(n, V), 0.), 0.),3.);
         vec3 c=mix(vec3(.02,.16,.55),vec3(.05,.45,.8),n3(vec3(vP.xy*.05,uTime*.1)))+vec3(.3,.85,1.)*w*(.22+.14*uBeat)+textureCube(uEnv,reflect(-V,n)).rgb*(.15+f*.8);
         c+=vec3(.5,.95,1.)*smoothstep(1.,.3,abs(ed-.8))*(.7+.5*uBeat); gl_FragColor=vec4(c,.9*smoothstep(0.,.2,ed)); }` }));
   const p = new THREE.Mesh(new THREE.PlaneGeometry(w, len), m); p.rotation.set(-Math.PI / 2, 0, LEGS[leg].yaw); LEGS[leg].at(f, s, y, p.position); p.renderOrder = -1; return p;

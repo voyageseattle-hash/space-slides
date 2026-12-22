@@ -223,12 +223,12 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 
 **Shader rule.** Never `pow()` a value that can go below 0 (interpolated normals make `1 - abs(dot)` negative): it gives NaN, and bloom smears that into black boxes. Clamp with `max(x, 0.)`.
 
-## The Gauntlet (separate test, `src/gauntlet/`)
+## The Gauntlet (start menu mode, `src/gauntlet/`)
 
-An obstacle course on the same inflatable, part pinball table and part marble run. `node build-gauntlet.mjs` writes `dist-gauntlet/`; the main game does not load any of it. You drive, stop and hop instead of being carried by the current.
+An obstacle course on the same inflatable, part pinball table and part marble run. You drive, stop and hop instead of being carried by the current. No VR, split screen or Endless version yet.
 
+- `main.js`: `createGauntlet(host)` builds the course the first time it is picked. `enter()` takes over the frame loop (`frame()` in src/main.js hands over while `gauntlet.on`), the shared page buttons and the sky map; `leave()` puts every one back. Anything new it changes on the page must be undone there. Best time and medals live in `save.gauntlet`; settings are the game's own.
 - `course.js`: the nine parts, colliders, checkpoints, how obstacles move on the beat, and the rivals' line. Riders are spheres to the physics; contact velocity comes from how a collider's matrix moved, so drums, sliding pads and seesaws carry riders without special cases.
-- `look.js`: one mesh per collider. Orange and white stripes always mean "this knocks you off".
-- `main.js`: rider physics, rivals, camera. HUD, menus, recap, countdown, beat pump, powers, slow-mo and tricks are the main game's own modules, on the main game's page.
-- `dress.js`: rewords the page's title, help and control names for this mode.
-- Not in the test: Endless, Party and VR.
+- `look.js`: one mesh per collider. Orange and white stripes always mean "this knocks you off". Shared tube and sign parts come from `src/wheel/` (what's left of an earlier test).
+- `dress.js`: rewords help, tricks and control names while it runs, and returns the undo.
+- Test hook: `window.__GT` once it has been picked (`pilot(true)`, `sim(dt, draw)`, `S.cp`).

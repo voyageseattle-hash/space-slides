@@ -57,7 +57,7 @@ export function clearTube(path, ring) {
         #endif
         float th = (vUv.x - .5) * TAU, s = vUv.y;
         vec3 n = normalize(gl_FrontFacing ? vN : -vN), V = normalize(cameraPosition - vW);
-        float f = pow(1. - abs(dot(n, V)), 2.4);
+        float f = pow(max(1. - abs(dot(n, V)), 0.), 2.4);
         vec3 env = textureCube(uEnv, reflect(-V, n)).rgb;
         vec3 col = env*(.5 + f*1.4) + vec3(.35, .65, 1.)*(.12 + f*.6);
         float al = .13 + f*.42;
@@ -126,7 +126,7 @@ export function glowMat(color, { core = 0.2, body = 0.25, power = 1.3, hole = fa
     side: THREE.DoubleSide, uniforms: { uC: { value: new THREE.Color(color) }, uP: { value: power }, uEnv: ENV, uHole: hole ? HOLE : { value: new THREE.Vector4() }, ...MU }, vertexShader: VS,
     fragmentShader: HOLE_GLSL + /* glsl */`uniform vec3 uC; uniform float uP, uBeat; uniform samplerCube uEnv; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){ if (holed(vW)) discard; vec3 n = normalize(vN), V = normalize(cameraPosition - vW); if (dot(n, V) < 0.) n = -n;
-        float f = pow(1. - max(dot(n, V), 0.), 2.);
+        float f = pow(max(1. - max(dot(n, V), 0.), 0.), 2.);
         float c = smoothstep(${f1(core)}, ${f1(core * 0.6)}, abs(vUv.y - .5));
         vec3 col = uC*(${f1(body)} + .12*uBeat) + textureCube(uEnv, reflect(-V, n)).rgb*(.15 + f*.5) + uC*f*.4;
         gl_FragColor = vec4(mix(col, mix(uC, vec3(1.), .12) * uP * (1. + .3*uBeat), c), 1.); }`,
@@ -219,7 +219,7 @@ export function ringParts(ringSeg) {
 function postMat() {
   return new THREE.ShaderMaterial({ uniforms: { uEnv: ENV, uHole: HOLE, ...MU }, vertexShader: VS,
     fragmentShader: HOLE_GLSL + /* glsl */`uniform float uBeat; uniform samplerCube uEnv; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
-      void main(){ if (holed(vW)) discard; vec3 n = normalize(vN), V = normalize(cameraPosition - vW); float f = pow(1. - max(dot(n, V), 0.), 3.);
+      void main(){ if (holed(vW)) discard; vec3 n = normalize(vN), V = normalize(cameraPosition - vW); float f = pow(max(1. - max(dot(n, V), 0.), 0.), 3.);
         vec3 c = vec3(.86, .9, .97)*(.55 + .4*n.y*n.y) + textureCube(uEnv, reflect(-V, n)).rgb*(.12 + .5*f);
         float y = vUv.y; float b1 = smoothstep(.09, .07, abs(y - .68)), b2 = smoothstep(.09, .07, abs(y - .3));
         c = mix(c, vec3(.12, .75, 1.)*(1. + .7*uBeat), b1); c = mix(c, vec3(.55, .2, 1.)*(1. + .7*uBeat), b2);
@@ -246,7 +246,7 @@ export function makeHammer(path, s) {
 }
 function solid(c, gloss) {
   return new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color(c) }, uEnv: ENV }, vertexShader: VS,
-    fragmentShader: `uniform vec3 uC; uniform samplerCube uEnv; varying vec3 vN; varying vec3 vW; void main(){ vec3 n=normalize(vN),V=normalize(cameraPosition-vW); float f=pow(1.-max(dot(n,V),0.),3.);
+    fragmentShader: `uniform vec3 uC; uniform samplerCube uEnv; varying vec3 vN; varying vec3 vW; void main(){ vec3 n=normalize(vN),V=normalize(cameraPosition-vW); float f=pow(max(1. - max(dot(n, V), 0.), 0.),3.);
       gl_FragColor=vec4(uC*(.6+.4*max(dot(n,normalize(vec3(.4,.8,.4))),0.))+textureCube(uEnv,reflect(-V,n)).rgb*(.1+f)*${f1(gloss)}+uC*f*.6,1.); }` });
 }
 
@@ -286,6 +286,6 @@ export function planet() {
   const m = track(new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec3 vP; varying vec3 vN; varying vec3 vW; void main(){ vP=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: GLSL_LIB + `uniform float uTime; varying vec3 vP, vN, vW; void main(){ vec3 d=normalize(vP); float a=fbm3l(d*4.+fbm3l(d*9.)*.8); float land=smoothstep(.52,.58,a);
       vec3 c=mix(vec3(.01,.07,.26),vec3(.05,.2,.3),land); float cl=smoothstep(.5,.75,fbm3l(d*vec3(7.,14.,7.)+uTime*.004)); c=mix(c,vec3(.55,.75,1.),cl*.55);
-      vec3 V=normalize(cameraPosition-vW); float r=pow(1.-max(dot(vN,V),0.),3.); float lit=.35+.65*smoothstep(-.2,.7,dot(vN,normalize(vec3(-.3,.8,.5)))); gl_FragColor=vec4(c*lit+vec3(.15,.5,1.)*r*1.5,1.); }` }));
+      vec3 V=normalize(cameraPosition-vW); float r=pow(max(1. - max(dot(vN, V), 0.), 0.),3.); float lit=.35+.65*smoothstep(-.2,.7,dot(vN,normalize(vec3(-.3,.8,.5)))); gl_FragColor=vec4(c*lit+vec3(.15,.5,1.)*r*1.5,1.); }` }));
   const p = new THREE.Mesh(new THREE.SphereGeometry(1500, 96, 48), m); p.position.set(500, -1950, -900); return p;
 }

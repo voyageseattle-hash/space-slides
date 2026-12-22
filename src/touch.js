@@ -60,8 +60,11 @@ export class TouchControls {
     // let the stick origin follow if the thumb drifts far past the edge
     if (Math.abs(dx) > R * 1.4) { this.ox += dx - Math.sign(dx) * R * 1.4; dx = Math.sign(dx) * R * 1.4; this.ring.style.transform = `translate(${this.ox}px, ${this.oy}px)`; }
     this.dragSteer = Math.max(-1, Math.min(1, dx / R));
-    this.knob.style.transform = `translate(${Math.max(-R, Math.min(R, dx))}px, ${Math.max(-R * 0.5, Math.min(R * 0.5, dy))}px)`;
+    this.dragUp = Math.max(-1, Math.min(1, -dy / R));
+    const Ry = this.free ? R : R * 0.5; // the Gauntlet drives forward and back too
+    this.knob.style.transform = `translate(${Math.max(-R, Math.min(R, dx))}px, ${Math.max(-Ry, Math.min(Ry, dy))}px)`;
   }
+  get up() { return this.free && this.stickId !== null ? this.dragUp || 0 : 0; }
   orient(e) {
     if (e.beta == null) return;
     this.tiltOK = true;

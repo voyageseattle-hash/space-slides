@@ -454,6 +454,20 @@ body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bo
 @media (max-height:520px) and (min-width:820px){.pausep{padding:12px 22px!important;gap:6px!important;max-height:96vh!important}.pausep .ghost{padding:5px 10px!important;min-height:0}.pausep .big{padding:7px!important}.pausep .grid2,.pausep .grid3{gap:6px}}
 #title-art{-webkit-mask-image:linear-gradient(90deg,#0000,#000 16%);mask-image:linear-gradient(90deg,#0000,#000 16%)}
 @media (max-width:720px){#title-art{-webkit-mask-image:none;mask-image:none}}
+/* four modes on the start menu: two headliners, two side by side */
+#title .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px;transform-style:preserve-3d}
+#title .duo .big{padding-inline:8px;font-size:clamp(17px,2.7vh,24px)}
+#title .big.gaunt{color:#2b0a00;background:linear-gradient(#ffd3a8 0,#ff9250 40%,#ff6a3d 100%);border-color:#ffe6cf;box-shadow:0 7px 0 #b23a14,0 8px 0 #6d1f08,0 16px 22px #0008,inset 0 2px 0 #fff9,inset 0 -6px 12px #d9481c66,0 0 26px #ff7a3d40}
+#title .big.gaunt:active{box-shadow:0 2px 0 #b23a14,0 3px 0 #6d1f08,0 6px 10px #0008,inset 0 2px 0 #fff8}
+#title .big.busy{filter:saturate(.5) brightness(.85)}
+/* reading screens: two columns, no scroll bar */
+#help .panel,#credits .panel,#controls .panel{scrollbar-width:none}#help .panel::-webkit-scrollbar,#credits .panel::-webkit-scrollbar,#controls .panel::-webkit-scrollbar{display:none}
+@media (min-width:820px){#help .panel{width:min(1000px,94vw);max-height:94vh;display:grid;grid-template-columns:1fr 1fr;gap:9px 30px;align-content:start;padding:26px 34px}#help h2,#help .panel>button{grid-column:1/-1}#help p{margin:0;font-size:14px;line-height:1.4}}
+/* the Gauntlet: course map in the corner */
+body.gauntlet [hidden]{display:none!important}
+body.gauntlet #minimap{display:block;width:104px;height:160px;background:#06122a99;border:2px solid #ffffff33;cursor:pointer;pointer-events:auto}
+body.gauntlet.dev-touch #minimap{width:52px;height:80px;top:12px;right:78px}
+@media (orientation:portrait){body.gauntlet.dev-touch #minimap{display:none}}
 </style>
 </head>
 <body>
@@ -491,8 +505,11 @@ body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bo
     <div class="logo">SPACE<b>SLIDES</b></div>
     <p class="tag">Every direction is downhill.</p>
     <button class="big" id="play">Race ▶<small class="mg">5-park tour · win heats, earn medals</small></button>
-    <button class="big alt" id="endless">Endless ∞<small class="mg">Keep your flow alive · beat your best</small></button>
-    <button class="big party" id="party-open">Party · 2–4 players<small class="mg">Split screen · most points wins each round</small></button>
+    <button class="big gaunt" id="gauntlet">The Gauntlet ◎<small class="mg">Drive and hop a 9-part obstacle course</small></button>
+    <div class="duo">
+      <button class="big alt" id="endless">Endless ∞<small class="mg">Keep your flow alive</small></button>
+      <button class="big party" id="party-open">Party<small class="mg">2–4 players</small></button>
+    </div>
     <button class="big vr-btn" hidden>Ride in VR</button>
     <div class="title-opts"><div class="label">Or start at a level</div><button class="ghost tog" data-setting="difficulty"></button></div>
     <div class="row" id="level-pick"></div>
@@ -521,6 +538,7 @@ body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bo
   <div class="panel help">
     <h2>How to play</h2>
     <p><b>Race:</b> a 5-park tour, two laps a park. Win each heat against Nova, Blitz and Mochi and earn 3 medals per park (Win, Stunts, Route) to raise your tour rank. <b>Endless:</b> keep your Flow meter alive as zones speed up. <b>Party:</b> 2 to 4 split screen, most points wins each round.</p>
+    <p><b>The Gauntlet:</b> an obstacle course where you drive, stop and hop yourself. Its own controls are under pause, How to play.</p>
     <p><b>Lean:</b> <span data-act="steer"></span>. Lean far enough and you roll right over the top.</p>
     <p><b>Forks:</b> push left or right to pick a branch. Each push moves one branch, and the pick locks in just before the split.</p>
     <p><b>Tricks</b> (yours, gold TRICK cards): in the air steer to spin, hold tuck to front flip, hold brake to backflip, press cannon to grab. Land flips upright and on the beat. On the tube: roll over the top on purpose, chain rolls, hold a wall ride or a ceiling ride. Loops and corkscrews are the course (small COURSE tag).</p>

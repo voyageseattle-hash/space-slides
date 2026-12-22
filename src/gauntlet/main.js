@@ -1,21 +1,17 @@
-// The Gauntlet: a playable obstacle course on the same inflatable, separate
-// from the main game. Instead of being carried down a tube you drive, stop,
-// hop and get knocked into the water. The controls, HUD, menus, start, beat
-// taps, power orbs, hype, slow motion, cannon and tricks are the main game's
-// own modules.
+// The Gauntlet: an obstacle course on the same inflatable. Instead of being
+// carried down a tube you drive, stop, hop and get knocked into the water.
+// createGauntlet(host) builds the course once, the first time it is picked;
+// enter() takes over the page's HUD, menus and frame loop, leave() hands them
+// back to src/main.js. Renderer, sound, input and menus are the main game's.
 import * as THREE from 'three';
 import { ENV, RIDER } from '../tubes.js';
-import { initSky, bakeSky, makeSky } from '../sky.js';
-import { makeRider, riderReady, riderCheer, riderBump, riderBrace, riderSplash } from '../rider.js';
-import { Audio } from '../audio.js';
-import { Music, BEAT, MU, CREDITS } from '../music.js';
+import { bakeSky, makeSky } from '../sky.js';
+import { makeRider, riderCheer, riderBump, riderBrace, riderSplash } from '../rider.js';
+import { BEAT, MU } from '../music.js';
 import { Post, Particles, Fireworks, makeDust } from '../fx.js';
-import { Input } from '../input.js';
-import { Pads, ACTION_NAMES, glyph } from '../pad.js';
-import { TouchControls } from '../touch.js';
-import { Menus } from '../menus.js';
+import { ACTION_NAMES, glyph } from '../pad.js';
 import { HUD } from '../hud.js';
-import { Recap, newStats } from '../recap.js';
+import { newStats } from '../recap.js';
 import { createArcade, DIFFS, POWERS, rollPower } from '../arcade.js';
 import { airBegin, airLand, grab, FLIP_RATE, SPIN_RATE, TRICK_LIST } from '../tricks.js';
 import { planet } from '../wheel/look.js';
@@ -28,18 +24,15 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), V3 = (x, y, z) => new TH
 const wrap = (a) => a - TAU * Math.floor((a + Math.PI) / TAU), hexCol = (c) => '#' + c.toString(16).padStart(6, '0');
 const PARTY = ['#ff6fd0', '#59eafa', '#ffd05e', '#9dff6a', '#b48cff', '#ffffff'];
 
-// ---------------------------------------------------------------- scene
-THREE.ColorManagement.enabled = false;
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+export function createGauntlet(host) {
+const { renderer, audio, music, pads, touch, input, menus, recap } = host;
 const COARSE = matchMedia('(pointer:coarse)').matches;
-const perf = { max: Math.min(devicePixelRatio, COARSE ? 1.5 : 2), min: 0.6, ema: 1 / 60, t: 0, good: 0, slow: 0 }; perf.pr = perf.max;
-renderer.setPixelRatio(perf.pr); renderer.setSize(innerWidth, innerHeight); renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-initSky(renderer); $('app').appendChild(renderer.domElement);
+// ---------------------------------------------------------------- scene
 const scene = new THREE.Scene(), rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.2, 9000);
 rig.add(camera); scene.add(rig);
 const post = new Post(renderer, scene, camera); post.strength = 0.45;
-ENV.value = bakeSky(['#0a1a52', '#3a2fd0', '#c23aff'], 5.2, V3(-0.3, 0.8, 0.5));
-const sky = makeSky(ENV.value); scene.add(sky, planet());
+const env = bakeSky(['#0a1a52', '#3a2fd0', '#c23aff'], 5.2, V3(-0.3, 0.8, 0.5));
+const sky = makeSky(env); scene.add(sky, planet());
 const run = buildRun(), decor = scenery(run); scene.add(makeMeshes(run), decor);
 const signs = []; decor.traverse((o) => { if (o.isSprite) signs.push(o); });
 const particles = new Particles(scene, 1600), fireworks = new Fireworks(scene), dust = makeDust(420, 90); scene.add(dust);
@@ -63,20 +56,11 @@ const hoops = run.hoops.map((h) => {
 });
 
 // ---------------------------------------------------------------- systems shared with the main game
-const audio = new Audio(), music = new Music(audio);
-const save = Object.assign({ settings: {}, best: null, coach: {} }, (() => { try { return JSON.parse(localStorage.getItem('spaceslides.gauntlet') || '{}'); } catch { return {}; } })());
-save.settings = Object.assign({ view: 'chase', comfort: false, roll: 'gentle', muted: false }, save.settings);
-const persist = () => { try { localStorage.setItem('spaceslides.gauntlet', JSON.stringify(save)); } catch {} };
-const hud = new HUD(rig), recap = new Recap(), pads = new Pads(save.settings);
-// the main game's thumb stick only reads left and right; here it needs up and down too
-class Stick extends TouchControls {
-  move(e) { super.move(e); const r = 70 * { low: 1.3, normal: 1, high: 0.75 }[this.settings.touchSens || 'normal']; this.dragUp = clamp((this.oy - e.clientY) / r, -1, 1); this.knob.style.transform = `translate(${clamp(e.clientX - this.ox, -r, r)}px, ${clamp(e.clientY - this.oy, -r, r)}px)`; }
-  get up() { return this.stickId === null ? 0 : this.dragUp || 0; }
-}
-const touch = new Stick(save.settings, hud), input = new Input(pads, touch);
-const menus = new Menus({ pads, touch, settings: save.settings, persist, onToast: (t, warn) => { const e = $('toast'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); if (warn && S.mode === 'ride') pause(true); } });
+const save = host.save.gauntlet = Object.assign({ best: null, coach: {} }, host.save.gauntlet);
+Object.defineProperty(save, 'settings', { value: host.save.settings, enumerable: false }); // shared, not saved twice
+const persist = host.persist;
+const hud = new HUD(rig);
 const rumble = (a, b, ms) => { pads.rumble(a, b, ms); if (menus.device === 'touch' && a > 0.3) touch.buzz(Math.round(ms * 0.4)); };
-dress({ menus, pads, glyph, ACTION_NAMES, TRICK_LIST, CREDITS });
 
 // S is the player and the race together, as in the main game, so its HUD and
 // race layer can read it. Rivals carry the same rider fields.
@@ -363,7 +347,7 @@ function hints(dt) {                                // one line of help the firs
   if (el._t !== t) { el._t = t; el.innerHTML = t; el.classList.toggle('on', !!t); }
 }
 // mini map in the corner: the whole course from above
-const map = $('minimap'), mapBg = document.createElement('canvas'); mapBg.width = map.width = 260; mapBg.height = map.height = 400;
+const map = $('minimap'), mapBg = document.createElement('canvas'); mapBg.width = 260; mapBg.height = 400;
 const mp = (p) => [44 + (p.x + 14) * 1.42, 366 + (p.z - 4) * 1.42];
 { const x = mapBg.getContext('2d'); x.lineCap = 'round'; for (const c of run.cols) if (c.kind === 'floor' && c.type !== 'cap') { const a = LEGS[c.leg].at(c.f - (c.hz || c.r1 || c.r), c.s, 0), b = LEGS[c.leg].at(c.f + (c.hz || c.r1 || c.r), c.s, 0), w = (c.hx || c.r1 || c.r) * 2 * 1.42; x.lineCap = 'butt'; x.lineWidth = w; x.strokeStyle = c.col || '#6a4dff'; x.globalAlpha = 0.85; x.beginPath(); x.moveTo(...mp(a)); x.lineTo(...mp(b)); x.stroke(); } }
 function drawMap() { const x = map.getContext('2d'); x.clearRect(0, 0, 260, 400); x.drawImage(mapBg, 0, 0); const f = mp(LEGS[2].at(FINISH.f)); x.fillStyle = '#ffd05e'; x.font = '900 22px sans-serif'; x.textAlign = 'center'; x.fillText('★', f[0], f[1]); for (const o of [...all].reverse()) if (o.out <= 0) { const [a, b] = mp(o.p); x.fillStyle = o.css; x.strokeStyle = '#04102e'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, o === S ? 11 : 8, 0, 7); x.fill(); x.stroke(); } }
@@ -418,17 +402,41 @@ function startRide() {
   audio.start(); touch.recenter(); recap.hide(); S.auto = false; reset(); S.mode = 'ride'; mapOn = false; show(null); hud.show(true); map.hidden = false; music.play('l2'); hud.levelCard(S.level.data); arcade.startCount(); document.body.classList.add('running'); document.activeElement?.blur();
   if (COARSE && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
 }
-function toTitle() { recap.hide(); S.auto = true; reset(); S.count = 0; S.mode = 'title'; show('title'); hud.show(false); music.play('title'); document.body.classList.remove('running'); refresh(); }
+const toTitle = () => leave();
 function pause(p) { if (S.mode === 'title' || S.over) return; S.mode = p ? 'paused' : 'ride'; show(p ? 'pause' : null); if (!p) { touch.recenter(); document.activeElement?.blur(); } refresh(); }
-$('play').onclick = startRide; $('resume').onclick = () => pause(false); $('quit').onclick = toTitle; $('pausebtn').onclick = () => pause(true);
-document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { audio.start(); if (S.mode === 'title') music.play('title'); show(b.dataset.open); }; });
-document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => show(S.mode === 'title' ? 'title' : 'pause'); });
-document.querySelectorAll('[data-setting]').forEach((b) => { b.onclick = () => { const k = b.dataset.setting, st = save.settings; if (k === 'view') st.view = st.view === 'first' ? 'chase' : 'first'; if (k === 'difficulty') { const d = Object.keys(DIFFS); st.difficulty = d[(d.indexOf(st.difficulty || 'race') + 1) % d.length]; } if (k === 'muted') { st.muted = !st.muted; audio.setMuted(st.muted); music.setMuted(st.muted); } persist(); refresh(); }; });
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'ride') pause(true); });
-map.style.pointerEvents = 'auto'; map.onclick = () => { if (S.mode === 'ride') mapOn = !mapOn; };
-addEventListener('pointerdown', () => { if (S.mode === 'title' && !music.key) { audio.start(); music.play('title'); } }, { once: true });
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); post.setSize(); });
-audio.setMuted(save.settings.muted); music.setMuted(save.settings.muted);
+const setting = (k) => {
+  const st = save.settings;
+  if (k === 'view') st.view = st.view === 'first' ? 'chase' : 'first';
+  if (k === 'difficulty') { const d = Object.keys(DIFFS); st.difficulty = d[(d.indexOf(st.difficulty || 'race') + 1) % d.length]; }
+  if (k === 'muted') { st.muted = !st.muted; audio.setMuted(st.muted); music.setMuted(st.muted); }
+  persist(); refresh();
+};
+// While the Gauntlet runs, the page's shared buttons answer to it. Each entry
+// is put back as it was on the way out.
+let on = false, undo = [];
+function take(els, fn) { for (const el of els) { const was = el.onclick; el.onclick = () => fn(el); undo.push(() => { el.onclick = was; }); } }
+function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.setSize(); }
+function enter() {
+  if (on) return; on = true;
+  const envWas = ENV.value, mw = map.width, mh = map.height; ENV.value = env; map.width = 260; map.height = 400;
+  document.body.classList.add('gauntlet'); touch.free = true; hud.last = {}; hud.pwKey = hud.pnWas = null; mEl.a = mEl.s = null; recap.lastObj = null;
+  undo = [dress({ menus, pads, glyph, ACTION_NAMES, TRICK_LIST }), () => { ENV.value = envWas; map.width = mw; map.height = mh; }];
+  const q = (x) => document.querySelectorAll(x);
+  take([$('resume')], () => pause(false)); take([$('quit')], toTitle); take([$('pausebtn')], () => pause(true)); take([map], () => { if (S.mode === 'ride') mapOn = !mapOn; });
+  take(q('[data-open]'), (b) => show(b.dataset.open)); take(q('[data-back]'), () => show('pause')); take(q('[data-setting]'), (b) => setting(b.dataset.setting));
+  post.enabled = host.bloom(); resize(); startRide();
+}
+function leave() {
+  if (!on) return; on = false;
+  recap.hide(); recap.lastObj = null; S.auto = true; S.mode = 'title'; S.over = false; S.count = 0; mapOn = false; mapK = 0;
+  hud.clearCallouts(); hud.show(false); map.hidden = true; const c = $('coach'); c._t = ''; c.innerHTML = ''; c.classList.remove('on');
+  audio.setSlow(0); audio.setSpeed(0, false); music.setRate(1); MU.uHype.value = 0; $('splitfade').style.cssText = ''; $('hud').classList.remove('slowing');
+  document.querySelectorAll('[data-setting]').forEach((b) => { b.hidden = false; });
+  document.body.classList.remove('running', 'gauntlet'); touch.free = false; undo.reverse().forEach((f) => f()); undo = [];
+  host.onLeave();
+}
+document.addEventListener('visibilitychange', () => { if (on && document.hidden && S.mode === 'ride') pause(true); });
+addEventListener('resize', () => { if (on) resize(); });
 
 // ---------------------------------------------------------------- one frame
 const me = {}; let hopWas = false, lastB = 0, pilot = null;
@@ -440,11 +448,10 @@ function readRide() {
   fwd.set(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw)); rgt.crossVectors(fwd, UP);
   me.x = fwd.x * up + rgt.x * x; me.z = fwd.z * up + rgt.z * x; me.steer = x; me.up = up; me.held = hold; me.hop = !!hold && !hopWas; hopWas = !!hold; me.brake = stop > 0.5; me.flipBack = stop > 0.5 || (up < -0.5 && S.fly > 0); me.hype = r.hype; me.slow = r.slow; me.tuck = hold; return me;
 }
-function sim(rdt, draw) {
+function frame(rdt, draw) {
   let dt = rdt; pads.poll(); const inMenu = menus.update(dt);
-  if (pads.hit(9) || pads.hit(16)) { if (S.mode === 'ride') pause(true); else if (S.mode === 'paused' && !$('pause').hidden) pause(false); else if (S.mode === 'title' && !$('title').hidden) startRide(); }
+  if (pads.hit(9) || pads.hit(16)) { if (S.mode === 'ride') pause(true); else if (S.mode === 'paused' && !$('pause').hidden) pause(false); }
   if (input.take('Escape') || input.take('KeyP')) { if (mapOn) mapOn = false; else if (!$('controls').hidden || !$('help').hidden || !$('credits').hidden) menus.back(); else pause(S.mode === 'ride'); }
-  if (S.mode === 'title' && !$('title').hidden && input.take('Enter') && document.activeElement?.tagName !== 'BUTTON') startRide();
   const riding = S.mode === 'ride' && !S.over;
   if (riding && (input.take('KeyC') || (!inMenu && pads.actHit('camera')))) { save.settings.view = save.settings.view === 'first' ? 'chase' : 'first'; persist(); }
   if (riding && (input.take('KeyM') || input.take('Tab') || (!inMenu && pads.actHit('map')))) { mapOn = !mapOn; audio.choose(); }
@@ -488,7 +495,7 @@ function sim(rdt, draw) {
   if (S.mode !== 'title') { hud.update(S, dt, rivals); drawMap(); hud.set('timer', `${(S.edgeTime || 0).toFixed(1)} / ${S.edge.data.seconds}s`); hints(rdt); meters(); audio.setSpeed(S.coy > 0 ? S.v * 1.4 : 8, false);
     recap.objective(S, S.over ? null : { mode: 'race', levelId: 'G', goal: 'FIRST THROUGH THE FINISH RING', me: S.dist / TOTAL, rivals: rivals.map((r) => [r.done ? 1 : r.dist / TOTAL, r.css]), medals: medals(S.over ? S.place : 9), stunt: S.stats.pts.trick || 0, stuntTarget: STUNT, route: `${S.stats.stars}/${STARS}` }); }
   S.fade = Math.max(0, S.fade - rdt * 3); $('splitfade').style.cssText = `position:fixed;inset:0;pointer-events:none;background:#bfefff;opacity:${S.fade * 0.8}`;
-  input.endFrame(); if (draw) { post.render(clamp((S.v - 24) / 26, 0, 0.6) + (S.hypeOn > 0 ? 0.12 : 0), flash); if (S.mode === 'ride' && !window.__GT.still) perfTick(rdt); }
+  input.endFrame(); if (draw) { post.render(clamp((S.v - 24) / 26, 0, 0.6) + (S.hypeOn > 0 ? 0.12 : 0), flash); if (S.mode === 'ride' && !window.__SS.noAdapt) host.perfTick(rdt, post); }
 }
 const SZ = new THREE.Vector2(); let lastBar = -1;
 function wake(dt) {                                  // spray off the tube, as on the slides
@@ -496,8 +503,7 @@ function wake(dt) {                                  // spray off the tube, as o
 }
 const mEl = {};
 function meters() { const a = Math.floor(S.ammo), q = Math.round(S.slowM * 50) / 50; if (mEl.a !== a) { mEl.a = a; $('ammo').innerHTML = '<i></i>'.repeat(a) + '<i class="e"></i>'.repeat(3 - a); $('tb-ammo').textContent = a; } if (mEl.s !== q) { mEl.s = q; $('slowfill').style.width = `${q * 100}%`; $('hud').style.setProperty('--slow', q); } $('hud').classList.toggle('slowing', S.ts < 0.8 && slowHit <= 0); }
-function perfTick(dt) { perf.ema += (dt - perf.ema) * 0.05; if ((perf.t += dt) < 1.2) return; perf.t = 0; let pr = perf.pr; if (perf.ema > 1 / 48 && pr > perf.min) { pr = Math.max(perf.min, pr - 0.15); perf.good = 0; } else if (perf.ema > 1 / 48 && (perf.slow += 1.2) > 6) post.enabled = false; else if (perf.ema < 1 / 57 && (perf.good += 1.2) > 9 && pr < perf.max) { pr = Math.min(perf.max, pr + 0.1); perf.good = 0; } if (pr !== perf.pr) { perf.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); post.setSize(); } }
-let last = 0, live = true; function loop(now) { if (!live) return; requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; if (dt > 0) sim(dt, true); }
-window.__GT = { ai: (o) => think(o, BEAT.t), S, rivals, all, run, SECTIONS, BEAT, input, audio, music, cam, camera, scene, renderer, save, orbs, startRide, sim, stop: () => { live = false; }, draw: () => post.render(0, 0), pilot: (v) => { pilot = v; }, set map(v) { mapOn = v; }, respawn, still: false };
-reset(); S.mode = 'title'; show('title'); hud.show(false); refresh();
-riderReady.finally(() => { window.__boot?.ready(); requestAnimationFrame((t) => { last = t; loop(t); }); });
+reset();
+return { enter, leave, frame, pause, get on() { return on; },
+  test: { ai: (o) => think(o, BEAT.t), S, rivals, all, run, SECTIONS, cam, camera, scene, orbs, startRide, sim: frame, pilot: (v) => { pilot = v; }, set map(v) { mapOn = v; }, respawn, results: () => results(1, medals(1), {}, true) } };
+}

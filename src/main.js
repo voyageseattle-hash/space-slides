@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGauntlet } from './gauntlet/main.js';
 import park from './park.json';
 import titleArt from './title.jpg';
 import { sampleFrame, newFrame, surfaceOffset, R, LAUNCH } from './track.js';
@@ -127,7 +128,8 @@ const menus = new Menus({ pads, touch, settings: save.settings, persist, onToast
 function toast(text, warn) {
   const t = $('toast'); t.textContent = text; t.classList.toggle('warn', !!warn);
   t.classList.remove('on'); void t.offsetWidth; t.classList.add('on');
-  if (warn && S.mode === 'ride' && !S.auto) pause(true);
+  if (warn && gauntlet?.on) gauntlet.pause(true);
+  else if (warn && S.mode === 'ride' && !S.auto) pause(true);
 }
 // haptics: every big sound also lands in your hands (pad rumble / phone buzz)
 const HAPTIC = { pickup: [0, 0.12, 35], pad: [0.35, 0.6, 140], bump: [0.6, 0.35, 160], crash: [1, 0.8, 380], star: [0.15, 0.45, 110],
@@ -1480,6 +1482,19 @@ $('credit-list').innerHTML = CREDITS.map((c) => `<li><b>${c.title}</b> · ${c.bp
 $('play').onclick = () => startRide((park.levels.find((l) => !save.wins[l.id]) || park.levels[0]).id);
 $('endless').onclick = () => { S.endlessSeed = (Math.random() * 1e9) | 0; for (const k of Object.keys(levels)) if (isZone(k)) delete levels[k]; startRide('E1'); };
 $('resume').onclick = () => pause(false);
+// The Gauntlet is its own scene and rules on this page; built the first time
+// someone picks it, then kept.
+let gauntlet = null;
+$('gauntlet').onclick = () => {
+  audio.start(); music.preload(['l2']);
+  const go = () => {
+    gauntlet ??= createGauntlet({ renderer, audio, music, pads, touch, input, menus, recap, save, persist, perfTick, bloom: () => post.enabled,
+      onLeave: () => { renderer.setSize(innerWidth, innerHeight); post.setSize(); show('title'); music.play('title'); refreshMenus(); } });
+    window.__GT = gauntlet.test;
+    show(null); gauntlet.enter(); $('gauntlet').classList.remove('busy');
+  };
+  if (gauntlet) go(); else { $('gauntlet').classList.add('busy'); setTimeout(go, 60); }
+};
 $('quit').onclick = () => { recap.hide(); S.recap = null; endParty(); S.mode = 'title'; S.auto = true; show('title'); hud.show(false); music.play('title'); refreshMenus(); };
 document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { audio.start(); if (S.mode === 'title') music.play('title'); show(b.dataset.open); });
 document.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => show(S.mode === 'title' ? 'title' : 'pause'));
@@ -1782,6 +1797,7 @@ renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20), true))
 Promise.race([riderReady.then(() => window.__boot?.set(0.92)), new Promise((r) => setTimeout(r, 4000))])
   .then(() => requestAnimationFrame(() => requestAnimationFrame(() => window.__boot?.ready())));
 function frame(dt, draw) {
+  if (gauntlet?.on) { gauntlet.frame(dt, draw); return; }
   const rdt = dt;
   pads.poll();
   readXR(dt);
@@ -1899,7 +1915,7 @@ function meters() {
   $('hud').classList.toggle('slowing', (S.ts ?? 1) < 0.95);
 }
 
-function perfTick(dt) {
+function perfTick(dt, fx = post) {
   if (renderer.xr.isPresenting) return;
   perf.ema += (dt - perf.ema) * 0.05;
   perf.t += dt; perf.hold = Math.max(0, perf.hold - dt);
@@ -1907,9 +1923,9 @@ function perfTick(dt) {
   perf.t = 0;
   let pr = perf.pr;
   if (perf.ema > 1 / 48 && pr > perf.min) { pr = Math.max(perf.min, pr - 0.15); perf.hold = 20; perf.good = 0; }
-  else if (perf.ema > 1 / 48 && (perf.slowAtMin += 1.2) > 6 && post.enabled) post.enabled = false; // last resort: bloom off
+  else if (perf.ema > 1 / 48 && (perf.slowAtMin += 1.2) > 6 && fx.enabled) fx.enabled = false; // last resort: bloom off
   else if (perf.ema < 1 / 57) { perf.good += 1.2; if (perf.good > 6 && !perf.hold && pr < perf.max) { pr = Math.min(perf.max, pr + 0.1); perf.good = 0; } }
-  if (pr !== perf.pr) { perf.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); post.setSize(); }
+  if (pr !== perf.pr) { perf.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); fx.setSize(); }
 }
 
 // Through a fork, slides overlap each other for a while. Only the one you're
