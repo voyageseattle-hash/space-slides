@@ -27,7 +27,7 @@ export const HUB = 10;  // meters of open "junction bubble" either side of a for
 export function labelSprite(text, color = '#ffffff', size = 1) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 160;
-  const x = c.getContext('2d');
+  const x = c.getContext('2d', { willReadFrequently: true }); // a CPU canvas: GPU ones sometimes upload as a black box
   x.font = '900 italic 92px "Segoe UI", system-ui, sans-serif';
   x.textAlign = 'center'; x.textBaseline = 'middle';
   x.lineWidth = 14; x.strokeStyle = 'rgba(5,10,30,0.85)';
@@ -179,7 +179,7 @@ export function buildLevel(L) {
     level.updaters.push((t, cw) => {
       if (!cw) return;
       for (const e of level.edges) {
-        const dist = e.gate.group.position.distanceTo(cw);
+        const dist = e.gate.group.position.distanceTo(cw.position);
         e.gate.label.material.opacity = Math.min(1, Math.max(0, (dist - 14) / 12)) * Math.min(1, Math.max(0, (130 - dist) / 40));
       }
     });

@@ -1,5 +1,6 @@
 // Effects: flat-screen bloom, spray and confetti particles, fireworks and
 // drifting star dust. Everything except bloom also runs in VR.
+import { CALM, safeFlash } from './calm.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { MU } from './music.js';
@@ -83,7 +84,7 @@ export class Post {
     if (dir) mat.uniforms.uDir.value.set(dir[0] / src.width, dir[1] / src.height);
     this.renderer.setRenderTarget(dst); this.quad.render(this.renderer);
   }
-  render(boost, flash) {
+  render(boost, flash, t = 0) {
     const r = this.renderer;
     if (!this.enabled || r.xr.isPresenting) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
     r.setRenderTarget(this.rtScene); r.render(this.scene, this.camera);
@@ -93,7 +94,7 @@ export class Post {
     this.pass(this.blur, this.a2, this.b2, [1.5, 0]); this.pass(this.blur, this.b2, this.a2, [0, 1.5]);
     const u = this.final.uniforms;
     u.tDiffuse.value = this.rtScene.texture; u.tB1.value = this.a1.texture; u.tB2.value = this.a2.texture;
-    u.uBoost.value = boost; u.uBeat.value = MU.uBeat.value; u.uFlash.value = flash; u.uBloom.value = this.strength;
+    u.uBoost.value = boost; u.uBeat.value = MU.uBeat.value; u.uFlash.value = safeFlash(flash, t); u.uBloom.value = this.strength * (CALM.on ? 0.55 : 1);
     this.quad.material = this.final; r.setRenderTarget(null); this.quad.render(r);
   }
 }

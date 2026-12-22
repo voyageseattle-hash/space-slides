@@ -63,7 +63,7 @@ export class Menus {
 
   // ---------------------------------------------------------------- focus
   screen() {
-    for (const id of ['recap', 'controls', 'help', 'credits', 'pause']) if ($(id) && !$(id).hidden) return $(id);
+    for (const id of ['warn', 'recap', 'controls', 'help', 'credits', 'pause']) if ($(id) && !$(id).hidden) return $(id);
     if (!$('title').hidden) return $('title');
     return null;
   }

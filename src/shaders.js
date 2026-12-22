@@ -281,7 +281,7 @@ export function tubeBodyMaterial(color, alt, style, levelId) {
         float idx = floor(s/12.);
         float ringD = abs(fract(s/12.)-0.5);
         float ring = smoothstep(0.47, 0.49, ringD);
-        float lit = step(mod(idx + floor(uBeatT*2.), 4.), 0.5);
+        float lit = step(mod(idx + floor(uBeatT), 4.), 0.5);
         col += ring * neon * (0.35 + lit*(1.2 + uEnergy) + 0.35*uHype);
         // dotted lanterns (Deep End) and sparkle
         if (uLevel > 3.5 && uLevel < 4.5) {
@@ -316,7 +316,7 @@ export function canopyMaterial(color, levelId) {
         float s = vUv.y;
         float rib = smoothstep(0.035, 0.0, abs(fract(s/6.)-.5)-0.46);
         float idx = floor(s/6.);
-        float lit = step(mod(idx + floor(uBeatT*2.), 8.), 0.5);
+        float lit = step(mod(idx + floor(uBeatT), 8.), 0.5);
         float spine = smoothstep(0.02, 0.0, abs(vUv.x-.5)-0.005);
         vec3 tint = mix(uColor, vec3(1.), 0.4);
         vec3 col = tint*(0.4 + f) + rib*tint*(0.4 + lit*1.4 + uBeat*0.6 + 0.35*uHype) + spine*tint*0.5;

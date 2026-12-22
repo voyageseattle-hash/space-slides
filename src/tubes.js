@@ -3,10 +3,14 @@
 // pass for the windows, so space is always in view somewhere. No
 // post-processing is required for it to read (VR-safe); bloom on flat
 // screens just adds to it.
+import { SOFT } from './calm.js';
 import * as THREE from 'three';
 import { MU } from './music.js';
 
 export const ENV = { value: null };                       // baked sky cube (reflections)
+// Outside view: x = how far the slides are peeled open (0 closed .. 1), at the
+// rider the camera is following.
+export const PEEK = { uPeek: { value: 0 }, uPeekAt: { value: new THREE.Vector3() } };
 export const RIDER = { uRider: { value: new THREE.Vector3() }, uSpeed: { value: 0 } };
 
 export const GLSL_LIB = /* glsl */`
@@ -37,6 +41,28 @@ const HEAD = GLSL_LIB + /* glsl */`
   uniform vec2 uOpen; // metres at each end where sibling slides overlap: only the floor is drawn there
   uniform vec4 uFive; // high-five windows: two [s0, s1] ranges where the tube is all glass
   varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+
+  uniform float uPeek, uSelf; uniform vec3 uPeekAt;
+  uniform float uSoft;
+  // 0..1: detail this close, at this speed, would strobe. Flatten it. (calm.js)
+  float rush(vec3 w){ return uSoft * smoothstep(34., 12., distance(cameraPosition, w)) * smoothstep(10., 26., uSpeed); }
+  // From outside, anything between the camera and the rider melts away, and so
+  // does whatever slide the camera itself is flying through.
+  bool inTheWay(vec3 w){
+    if (uPeek < 0.02) return false;
+    vec3 d = uPeekAt - cameraPosition; float L = length(d); d /= L;
+    vec3 a = w - cameraPosition; float t = dot(a, d), r = length(a - d*t);
+    float hole = mix(9., 4.4, clamp(t/L, 0., 1.)) * uPeek;
+    float grain = h21(floor(gl_FragCoord.xy)) * 0.25;
+    return t < L - 1.6 && r + grain < hole;
+  }
+  // 1 on the side of your own slide that faces an outside camera: opened up so
+  // you see the water, the riders and what's coming. n points into the tube.
+  float nearSide(vec3 w, vec3 n){
+    if (uPeek * uSelf < 0.02) return 0.;
+    float face = dot(-normalize(n), normalize(cameraPosition - w));
+    return smoothstep(0.05, 0.16, face) * uPeek * uSelf * (1. - smoothstep(150., 230., distance(w, uPeekAt)));
+  }
 
   // How open the canopy is at this point of the slide (0 closed .. 1 all glass)
   float openness(float s){
@@ -81,7 +107,7 @@ const HEAD = GLSL_LIB + /* glsl */`
     float fin = smoothstep(uLaneFrom, uLaneFrom + 30., s);
     float fl = smoothstep(1.75, 1.25, abs(th));
     float chev = fract((s - abs(lf - .5)*7.) / 7. - uTime*1.6);
-    float arrows = smoothstep(0.5, 0.42, abs(chev - .5) * 2.) ;
+    float arrows = smoothstep(0.5, 0.42, abs(chev - .5) * 2.); arrows = mix(arrows, 0.4, 0.85*rush(vW));
     float div = smoothstep(0.06, 0.02, min(lf, 1.-lf)) * step(abs(th), 1.1);
     vec3 col = c * mix(0.6, 0.95 + 0.7*arrows + 0.3*uBeat, sel) + vec3(1.)*div*(0.5 + 0.5*sel);
     // unpicked lanes are a tint over the wall material, the picked lane is solid paint with running arrows
@@ -108,7 +134,7 @@ const WALL = /* glsl */`
       float grout = smoothstep(0.1, 0.04, min(min(f.x,1.-f.x), min(f.y,1.-f.y)));
       vec3 tilt = normalize(n + (vec3(h21(id), h21(id+7.), h21(id+19.)) - .5) * 0.9);
       vec3 refl = textureCube(uEnv, reflect(-V, tilt)).rgb;
-      float flash = pow(h21(id + floor(uBeatT*2.)*3.7), 14.) * (1.5 + 3.*uEnergy);
+      float flash = pow(h21(id + floor(uBeatT)*3.7), 14.) * (1.5 + 3.*uEnergy);
       vec3 tint = mix(uColor, uAlt, h21(id+3.));
       base = tint*0.35 + refl*1.2*tint;
       base = mix(base, vec3(0.08,0.02,0.1), grout);
@@ -183,7 +209,7 @@ function uniforms(o) {
     uKind: { value: o.kind }, uLevel: { value: o.level }, uSeed: { value: o.seed }, uLen: { value: o.len },
     uTime: { value: 0 }, uHi: { value: 0 }, uDim: { value: 0 }, uCutA: o.cutA, uCutB: o.cutB,
     uLaneN: o.laneN, uLaneFrom: o.laneFrom, uLaneSel: o.laneSel, uLaneCol: o.laneCol, uFive: o.five, uOpen: o.open,
-    uEnv: ENV, ...RIDER, ...MU,
+    uEnv: ENV, uSelf: o.self, ...RIDER, ...PEEK, ...SOFT, ...MU,
   };
 }
 
@@ -193,6 +219,7 @@ export function tubeMaterials(o) {
   o.cutA = { value: 0 }; o.cutB = { value: 0 };
   o.laneN = { value: 0 }; o.laneFrom = { value: 1e9 }; o.laneSel = { value: 0 };
   o.laneCol = { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] };
+  o.self = { value: 0 };
   o.open = { value: new THREE.Vector2(0, 0) };
   o.five = { value: new THREE.Vector4(-1e9, -1e9, -1e9, -1e9) };
 
@@ -207,7 +234,9 @@ export function tubeMaterials(o) {
         float jd = min(s - uOpen.x, uLen - uOpen.y - s);
         float lip = 1.25 + 1.9*smoothstep(-6., 0., jd);
         if (jd < 0. && abs(th) > lip) discard;
+        if (inTheWay(vW)) discard;
         float ribD = abs(fract(s/6.) - .5) * 6.;          // meters from the nearest rib
+        if (ribD > 0.16 && nearSide(vW, vN) > 0.5) discard;   // the light ribs stay, as hoops
         float inJ = step(0., jd);
         float rib = smoothstep(0.15, 0.11, ribD) * inJ;          // the light strip itself
         float housing = smoothstep(0.34, 0.3, ribD) * inJ;       // dark moulded ring that carries it
@@ -219,6 +248,8 @@ export function tubeMaterials(o) {
         vec3 V = normalize(cameraPosition - vW);
         float gloss; vec3 emit;
         vec3 base = wallPattern(th, u, s, n, V, gloss, emit);
+        float rs = rush(vW);
+        base = mix(base, mix(uColor, uC3, 0.4)*0.32, rs*0.8); emit *= 1. - 0.75*rs; gloss *= 1. - 0.6*rs;
         // moulded panel seams and a little per-panel variation: gives scale and speed
         vec2 pg = vec2(u*24., s/2.); vec2 pf = fract(pg);
         float seam = smoothstep(0.03, 0.0, min(pf.x, 1.-pf.x)) * 0.5 + smoothstep(0.02, 0.0, min(pf.y, 1.-pf.y));
@@ -238,7 +269,7 @@ export function tubeMaterials(o) {
         float idx = floor(s/6.);
         float run = pow(0.5 + 0.5*cos((idx/16. - uBeatT/4.) * TAU), 6.);
         vec3 ledC = mix(neon, uC3, step(0.5, fract(idx*0.5)));
-        float ledB = min(0.35 + 1.7*run*(0.5 + uEnergy) + 0.9*uBeat + 0.35*uHype, 2.6);
+        float ledB = min(0.35 + 1.7*run*(0.5 + uEnergy) + 0.9*uBeat + 0.35*uHype, 2.6) * (1. - 0.88*rs);
         ledC = mix(ledC, vec3(1.0, 0.36, 0.78), 0.45*uHype);   // hype tints the ribs instead of whiting them out
         // the ribs are the tube's real lights: pools of coloured light on the wall, fading between them
         float sgnR = fract(s/6.) < 0.5 ? -1. : 1.;          // which way the nearest rib is
@@ -259,7 +290,7 @@ export function tubeMaterials(o) {
         col = mix(col, col*0.55 + env*(0.12 + 0.5*fres), wet*0.8);
         col += vec3(0.8, 0.95, 1.) * wet * pow(n3(vec3(th*40., s*3. - uTime*2., uTime*3.)), 7.) * 1.4;
 
-        if (W > 0.5) col = vec3(0.03,0.035,0.07) + env*fres*0.3 + neon*(0.1 + 0.35*uBeat + 0.7*run);   // struts over glass
+        if (W > 0.5) col = vec3(0.03,0.035,0.07) + env*fres*0.3 + neon*(0.1 + 0.35*uBeat + 0.7*run)*(1. - 0.8*rs);   // struts over glass
         col = mix(col, vec3(0.025, 0.03, 0.05) + env*fres*0.25, housing * (1. - rib));
         col = mix(col, ledC * ledB * (0.75 + 0.25*smoothstep(0.15, 0., ribD)), rib);
         col += ledC * exp(-ribD*2.2) * ledB * 0.06 * (1. - housing);
@@ -285,6 +316,7 @@ export function tubeMaterials(o) {
         if (!gl_FrontFacing) col = col*0.8 + neon*fres*0.35;
         col = mix(col, col*0.22, uDim);
         col += uHi * (0.12 + 0.2*uBeat) * vec3(1.,.95,.7);
+        col += neon * smoothstep(0.2, 0.5, nearSide(vW, vN)) * step(0.16, ribD) * 0.9;   // lit edge where the slide is peeled open
         col += neon * smoothstep(1.2, 0., min(s - uCutA, uLen - uCutB - s)) * 1.5;   // lit mouth
         if (jd < 0.) col += neon * smoothstep(0.22, 0.02, lip - abs(th)) * (0.9 + 0.8*uBeat);   // glowing lip of the open trough
         gl_FragColor = vec4(col, 1.);
@@ -302,7 +334,7 @@ export function tubeMaterials(o) {
         if (min(s - uOpen.x, uLen - uOpen.y - s) < 0.) discard;
         if (ribD < 0.3) discard;
         float W = windowField(th, s);
-        if (W <= 0.5 || strut(u, s) > 0.5) discard;
+        if (W <= 0.5 || strut(u, s) > 0.5 || inTheWay(vW)) discard;
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         vec3 V = normalize(cameraPosition - vW);
         float fres = pow(max(1. - abs(dot(n, V)), 0.), 2.2);
@@ -312,22 +344,24 @@ export function tubeMaterials(o) {
         float bi = floor(s/6. + 0.5);
         vec3 band = mix(uColor, uC3, 0.5 + 0.5*sin(bi*1.7 + uSeed*9.));
         band = mix(band, uAlt, step(0.66, fract(bi*0.37 + uSeed)));
-        float bandOn = step(0.45, fract(bi*0.618 + uSeed*3.));
+        float rs = rush(vW);
+        float bandOn = mix(step(0.45, fract(bi*0.618 + uSeed*3.)), 0.55, rs);
+        band = mix(band, mix(uColor, uC3, 0.5), rs*0.8);
         vec3 irid = hue(fract(fres*1.3 + s*0.012 + u + uTime*0.03));
         vec3 col = band*(0.16 + 0.3*bandOn + 0.25*uBeat*bandOn) + env*fres*0.55 + irid*fres*0.3;
         float a = 0.1 + 0.28*bandOn + fres*0.4;
         // droplets streaking back along the glass
         float dn = n3(vec3(u*90., s*0.35 + uTime*(3. + uSpeed*0.08), 1.7));
         float drop = smoothstep(0.82, 0.95, dn);
-        col += vec3(0.8,0.95,1.) * drop * 0.5; a += drop*0.18;
+        col += vec3(0.8,0.95,1.) * drop * 0.5 * (1. - 0.6*rs); a += drop*0.18*(1. - 0.6*rs);
         // a fine spiral filament that lights with the beat
         float fl = smoothstep(0.012, 0.0, abs(fract(u*3. - s/24.) - .5) - 0.004);
-        col += tint * fl * (0.5 + 1.6*uBeat); a += fl*0.25;
+        col += tint * fl * (0.5 + 1.6*uBeat) * (1. - 0.8*rs); a += fl*0.25;
         // rib glow bleeding into the glass
-        col += tint * exp(-ribD*1.8) * (0.25 + 0.8*uBeat); a += exp(-ribD*2.2)*0.2;
+        col += tint * mix(exp(-ribD*1.8), 0.12, rs) * (0.25 + 0.8*uBeat); a += mix(exp(-ribD*2.2)*0.2, 0.03, rs);
         float d = distance(cameraPosition, vW);
         a = mix(a, 0.75, (1. - exp(-d*0.004))*0.6);
-        a *= (1. - uDim*0.7);
+        a *= (1. - uDim*0.7) * (1. - 0.9*nearSide(vW, vN));
         col += uHi*0.25*vec3(1.,.95,.7);
         gl_FragColor = vec4(col, clamp(a, 0., 0.9));
       }`,
@@ -363,7 +397,7 @@ export function tubeMaterials(o) {
       }
       void main(){
         float u = vUv.x, s0 = vUv.y;
-        if (s0 < uCutA || s0 > uLen - uCutB) discard;
+        if (s0 < uCutA || s0 > uLen - uCutB || inTheWay(vW)) discard;
         float th = vTh, t = uTime;
         float edge = min(u, 1. - u) * 2.;                     // 0 at the waterline, 1 mid-stream
         vec2 p = vec2((u - .5) * 6.2, s0 - t*uFlow);
@@ -384,8 +418,10 @@ export function tubeMaterials(o) {
         col += uTint * pow(max(1. - nv, 0.), 2.) * 0.25;               // light scattering through wave backs
         // caustic net on the bed, visible where the water is thin
         float ca = n3(vec3(p.x*1.6, p.y*0.5, t*0.9)); ca = pow(abs(sin(ca*11.)), 9.);
+        float rs = rush(vW); ca *= 1. - 0.85*rs;
         col += mix(vec3(1.), uAlt, 0.5) * ca * (1. - depth*0.75) * (0.3 + 0.4*uBeat);
 
+        vec3 body = col;
         // reflections: sky, the LED ribs overhead (pulsing with the music), and the sun
         col = mix(col, env*mix(vec3(1.), uTint, 0.35)*1.2, fres*0.42);
         col += (h0 - 0.5) * uTint * 0.55;                              // lighter crests, darker troughs
@@ -399,9 +435,11 @@ export function tubeMaterials(o) {
         float sparkle = step(0.86, n3(vec3(p.x*9., p.y*3.2, t*3.))) * pow(max(dot(Rf, L), 0.), 12.);
         col += vec3(1., 0.97, 0.9) * (glint*2.5 + sparkle*1.6*(1. + uBeat));
 
+        col = mix(col, body + uTint*0.1, rs*0.85);
         // foam: streaks carried by the flow, a line at the waterline, and rider wakes
         float fn = fbm3l(vec3(p.x*1.7, p.y*0.38, t*0.5));
         float foam = smoothstep(0.66, 0.84, fn + (1. - edge)*0.16) * 0.4;
+        foam *= 1. - 0.8*rs;
         foam += smoothstep(0.16, 0.02, edge) * (0.75 + 0.25*n3(vec3(p.x*3., p.y*1.4, t*2.)));
         for (int k = 0; k < 4; k++) {
           float ds = uWake[k].x - s0; float lat = (th - uWake[k].y) * 5.;
@@ -412,14 +450,14 @@ export function tubeMaterials(o) {
             foam += (arm*0.8 + churn*0.7) * step(0., ds + 0.5) * (0.25 + 0.85*n3(vec3(p.x*4., s0*1.3, t*4.))) + bow*0.6;
           }
         }
-        foam = clamp(foam, 0., 1.);
+        foam = clamp(foam, 0., 1.) * (1. - 0.45*rs);
         vec3 foamC = vec3(0.92, 0.98, 1.) * (0.7 + 0.3*max(dot(n, L), 0.)) + uAlt*0.08;
         col = mix(col, foamC, foam*0.88);
         col += uHype * vec3(0.10, 0.03, 0.14) * (0.4 + fn);
 
         float dr = distance(vW, uRider);
         col += uTint * exp(-dr*0.4) * 0.12;
-        vec4 ln = lanes(th, s0); col = mix(col, ln.rgb*(0.8 + 0.5*fn) + foamC*foam*0.5, ln.a*0.6);
+        vec4 ln = lanes(th, s0); col = mix(col, ln.rgb*(0.8 + 0.5*mix(fn, 0.5, rs)) + foamC*foam*0.5, ln.a*0.6);
         float d = distance(cameraPosition, vW);
         col = mix(col, mix(uColor, uC3, 0.5) * (0.3 + 0.45*uBeat), (1. - exp(-d*0.0045))*0.4);
         col = mix(col, col*0.25, uDim);

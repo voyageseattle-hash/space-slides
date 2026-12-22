@@ -443,14 +443,16 @@ body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bo
 .pausep .ghost:active{transform:translateY(4px);box-shadow:inset 0 2px 4px #0008,0 0 0 #0b1330}
 #pause-sub .st{background:#050b20b0;box-shadow:inset 0 3px 8px #000b,0 1px 0 #ffffff2a;border-color:#0000}
 #pause-map{box-shadow:inset 0 3px 10px #000c,0 1px 0 #ffffff2a}
-.pausep .grid2 .tog[data-setting=difficulty]{grid-column:1/-1}
 @media (min-width:820px){
   .pausep{width:min(920px,94vw)!important;display:grid!important;grid-template-columns:1fr 1fr;column-gap:30px!important;align-items:center;transform:perspective(1400px) rotateX(3deg)}
   .pausep .ph{grid-column:1;grid-row:1/span 6;margin:0}
   .pausep>:not(.ph){grid-column:2}
   .pausep .stats:empty{display:none}
 }
-.pausep .quit{text-align:center}.pausep .grid3 .ghost{white-space:nowrap;padding-inline:8px;font-size:15px}
+.pausep .quit{text-align:center}.pausep .wide:nth-child(odd):last-child{grid-column:1/-1}
+.warnp{max-width:560px}.warnp p{margin:0;font-size:17px;line-height:1.45;text-align:left}
+@media (max-height:520px){.warnp{gap:8px!important;padding:14px 22px!important}.warnp p{font-size:15px;line-height:1.35}}
+.pausep .grid3 .ghost{white-space:nowrap;padding-inline:8px;font-size:15px}
 @media (max-height:520px) and (min-width:820px){.pausep{padding:12px 22px!important;gap:6px!important;max-height:96vh!important}.pausep .ghost{padding:5px 10px!important;min-height:0}.pausep .big{padding:7px!important}.pausep .grid2,.pausep .grid3{gap:6px}}
 #title-art{-webkit-mask-image:linear-gradient(90deg,#0000,#000 16%);mask-image:linear-gradient(90deg,#0000,#000 16%)}
 @media (max-width:720px){#title-art{-webkit-mask-image:none;mask-image:none}}
@@ -556,6 +558,16 @@ body.gauntlet.dev-touch #minimap{width:52px;height:80px;top:12px;right:78px}
   </div>
 </div>
 
+<div id="warn" class="overlay" hidden role="alertdialog" aria-labelledby="warn-h">
+  <div class="panel warnp">
+    <h2 id="warn-h">Before you ride</h2>
+    <p>This game has fast motion, bright colours and lights that pulse with the music. A small number of people can have a seizure when they see flashing lights or patterns, even with no history of epilepsy.</p>
+    <p>Stop playing and see a doctor if you feel dizzy, notice changes in your vision, or have twitching or confusion.</p>
+    <button class="ghost tog" data-setting="calm"></button>
+    <button class="big" id="warn-ok">Continue</button>
+  </div>
+</div>
+
 <div id="credits" class="overlay" hidden>
   <div class="panel">
     <h2>Music</h2>
@@ -584,6 +596,8 @@ body.gauntlet.dev-touch #minimap{width:52px;height:80px;top:12px;right:78px}
       <button class="ghost tog" data-setting="roll"></button>
       <button class="ghost tog" data-setting="comfort"></button>
       <button class="ghost tog" data-setting="muted"></button>
+      <button class="ghost tog" data-setting="shots"></button>
+      <button class="ghost tog wide" data-setting="calm"></button>
       <button class="ghost tog" data-setting="difficulty"></button>
     </div>
     <div class="grid3">

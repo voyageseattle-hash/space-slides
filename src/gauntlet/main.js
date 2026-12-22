@@ -3,6 +3,7 @@
 // createGauntlet(host) builds the course once, the first time it is picked;
 // enter() takes over the page's HUD, menus and frame loop, leave() hands them
 // back to src/main.js. Renderer, sound, input and menus are the main game's.
+import { CALM, setCalm } from '../calm.js';
 import * as THREE from 'three';
 import { ENV, RIDER } from '../tubes.js';
 import { bakeSky, makeSky } from '../sky.js';
@@ -383,7 +384,7 @@ function moveCam(dt) {
   // the map button lifts you above the course while the run holds still
   mapK += ((mapOn ? 1 : 0) - mapK) * Math.min(1, dt * 7); camera.position.copy(cam.pos); _w.copy(cam.look);
   if (mapK > 0.01) { camera.position.lerp(tmp.set(48, 235, -60), mapK); _w.lerp(tmp.set(48, 0, -112), mapK); }
-  if (S.shake > 0.01) { camera.position.x += (Math.random() - .5) * S.shake; camera.position.y += (Math.random() - .5) * S.shake; S.shake *= Math.exp(-dt * 6); }
+  if (S.shake > 0.01 && !CALM.on) { camera.position.x += (Math.random() - .5) * S.shake; camera.position.y += (Math.random() - .5) * S.shake; S.shake *= Math.exp(-dt * 6); }
   camera.up.set(0, 1, 0); camera.lookAt(_w); setFov(64 + clamp((S.v - 14) * 0.7, 0, 20) + (S.hypeOn > 0 ? 5 : 0), dt); S.mesh.visible = S.out <= 0 && !(first && mapK < 0.1 && !S.over);
 }
 function setFov(f, dt) { if (camera.aspect < 1.2) f = Math.min(100, 2 * Math.atan(Math.tan(f * Math.PI / 360) * 1.2 / camera.aspect) * 180 / Math.PI); cam.fov += (f - cam.fov) * Math.min(1, dt * 4); camera.fov = cam.fov; camera.updateProjectionMatrix(); }
@@ -392,7 +393,7 @@ let mapOn = false, mapK = 0;
 // ---------------------------------------------------------------- menus
 function refresh() {
   const m = save.medals || {}; document.querySelectorAll('.stats').forEach((e) => { e.textContent = save.best ? `Best run ${save.best.toFixed(1)} s · ${m.win ? '🏆' : '○'} Win ${m.stunt ? '✦' : '○'} Stunts ${m.route ? '★' : '○'} Star times` : ''; });
-  document.querySelectorAll('[data-setting]').forEach((b) => { const k = b.dataset.setting, v = save.settings[k], r = { view: ['🎥', 'Camera', v === 'first' ? 'First person' : 'Chase', true], muted: ['🔊', 'Sound', v ? 'Off' : 'On', !v], difficulty: ['🏁', 'Rivals', (DIFFS[v] || DIFFS.race).label, v !== 'chill'] }[k]; b.hidden = !r; if (r) b.innerHTML = `<span class="ic">${r[0]}</span><span class="nm">${r[1]}</span><b class="${r[3] ? 'on' : ''}">${r[2]}</b>`; });
+  document.querySelectorAll('[data-setting]').forEach((b) => { const k = b.dataset.setting, v = save.settings[k], r = { calm: ['⚡', 'Reduce flashing', CALM.on ? 'On' : 'Off', CALM.on], view: ['🎥', 'Camera', v === 'first' ? 'First person' : 'Chase', true], muted: ['🔊', 'Sound', v ? 'Off' : 'On', !v], difficulty: ['🏁', 'Rivals', (DIFFS[v] || DIFFS.race).label, v !== 'chill'] }[k]; b.hidden = !r; if (r) b.innerHTML = `<span class="ic">${r[0]}</span><span class="nm">${r[1]}</span><b class="${r[3] ? 'on' : ''}">${r[2]}</b>`; });
   $('pause-sub').innerHTML = `<span class="lv" style="--c:#ff4fa6">${SECTIONS[Math.max(0, S.sec)].name}</span><span class="st"><b>${['', '1st', '2nd', '3rd', '4th'][S.place]}</b><small>place</small></span><span class="st"><b>${(S.score || 0).toLocaleString()}</b><small>score</small></span><span class="st"><b>×${Math.floor(S.combo || 1)}</b><small>combo</small></span>`;
   $('pause-goal').innerHTML = `<b>OBSTACLE RUN · FIRST TO THE RING</b>${SECTIONS[Math.max(0, S.sec)].hint}.<br>★ ${S.stats?.stars || 0} star times · ✦ Stunts ${(S.stats?.pts.trick || 0).toLocaleString()} / ${STUNT.toLocaleString()}`;
   const pm = $('pause-map').getContext('2d'); pm.clearRect(0, 0, 220, 110); drawMap(); pm.save(); pm.translate(0, 110); pm.rotate(-Math.PI / 2); pm.drawImage(map, 0, 0, 110, 220 * 0.77); pm.restore();
@@ -406,6 +407,7 @@ const toTitle = () => leave();
 function pause(p) { if (S.mode === 'title' || S.over) return; S.mode = p ? 'paused' : 'ride'; show(p ? 'pause' : null); if (!p) { touch.recenter(); document.activeElement?.blur(); } refresh(); }
 const setting = (k) => {
   const st = save.settings;
+  if (k === 'calm') { st.calm = !CALM.on; setCalm(st.calm); }
   if (k === 'view') st.view = st.view === 'first' ? 'chase' : 'first';
   if (k === 'difficulty') { const d = Object.keys(DIFFS); st.difficulty = d[(d.indexOf(st.difficulty || 'race') + 1) % d.length]; }
   if (k === 'muted') { st.muted = !st.muted; audio.setMuted(st.muted); music.setMuted(st.muted); }
@@ -495,7 +497,7 @@ function frame(rdt, draw) {
   if (S.mode !== 'title') { hud.update(S, dt, rivals); drawMap(); hud.set('timer', `${(S.edgeTime || 0).toFixed(1)} / ${S.edge.data.seconds}s`); hints(rdt); meters(); audio.setSpeed(S.coy > 0 ? S.v * 1.4 : 8, false);
     recap.objective(S, S.over ? null : { mode: 'race', levelId: 'G', goal: 'FIRST THROUGH THE FINISH RING', me: S.dist / TOTAL, rivals: rivals.map((r) => [r.done ? 1 : r.dist / TOTAL, r.css]), medals: medals(S.over ? S.place : 9), stunt: S.stats.pts.trick || 0, stuntTarget: STUNT, route: `${S.stats.stars}/${STARS}` }); }
   S.fade = Math.max(0, S.fade - rdt * 3); $('splitfade').style.cssText = `position:fixed;inset:0;pointer-events:none;background:#bfefff;opacity:${S.fade * 0.8}`;
-  input.endFrame(); if (draw) { post.render(clamp((S.v - 24) / 26, 0, 0.6) + (S.hypeOn > 0 ? 0.12 : 0), flash); if (S.mode === 'ride' && !window.__SS.noAdapt) host.perfTick(rdt, post); }
+  input.endFrame(); if (draw) { post.render(clamp((S.v - 24) / 26, 0, 0.6) + (S.hypeOn > 0 ? 0.12 : 0), flash, S.t); if (S.mode === 'ride' && !window.__SS.noAdapt) host.perfTick(rdt, post); }
 }
 const SZ = new THREE.Vector2(); let lastBar = -1;
 function wake(dt) {                                  // spray off the tube, as on the slides

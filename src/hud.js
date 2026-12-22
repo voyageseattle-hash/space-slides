@@ -1,5 +1,6 @@
 // Minimal HUD: race place, speed, score/combo, hype meter, fork arrows at the
 // screen edges, one big pop-up line. A canvas copy rides on the tube in VR.
+import { flashGate } from './calm.js';
 import * as THREE from 'three';
 import { KIND_COLORS } from './level.js';
 import { POWERS, powerIcon } from './arcade.js';
@@ -127,6 +128,7 @@ export class HUD {
     $('obj').classList.toggle('low', !!low);
   }
   flash(color) {
+    if (!(this.mayFlash ??= flashGate())()) return;
     const f = $('flash'); f.style.background = `radial-gradient(ellipse at center, transparent 40%, ${color}66)`;
     f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   }

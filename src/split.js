@@ -1,5 +1,6 @@
 // Local split screen (2-4 players): per-player HUD panels laid over each
 // viewport, the viewport layout, and the join lobby.
+import { flashGate } from './calm.js';
 import { KIND_COLORS } from './level.js';
 import { powerSlot } from './hud.js';
 
@@ -63,6 +64,7 @@ export class PlayerHUD {
     p.classList.remove('on'); void p.offsetWidth; p.classList.add('on');
   }
   flash(color) {
+    if (!(this.mayFlash ??= flashGate())()) return;
     const f = this.q('.pv-flash'); f.style.background = `radial-gradient(ellipse at center, transparent 40%, ${color}66)`;
     f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   }

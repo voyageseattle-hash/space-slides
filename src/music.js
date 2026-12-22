@@ -2,6 +2,7 @@
 // BPM starting on beat 1), so visuals and gameplay lock to the music.
 // Playback goes through the Audio mix bus (ducking + master limiter). If the
 // files can't be fetched (e.g. opened from disk), it falls back to <audio>.
+import { CALM } from './calm.js';
 import tracks from './tracks.json';
 
 export const BEAT = { t: 0, phase: 0, pulse: 0, bar: 0, energy: 0.6, bpm: 120, index: 0, layers: 3 };
@@ -105,7 +106,7 @@ export class Music {
     const e = info.energy, i = Math.min(e.length - 1, Math.max(0, Math.floor(t)));
     const en = e[i] + (e[Math.min(e.length - 1, i + 1)] - e[i]) * (t - Math.floor(t));
     BEAT.energy += (en - BEAT.energy) * Math.min(1, dt * 2);
-    MU.uBeat.value = BEAT.pulse * (0.5 + 0.5 * BEAT.energy);
+    MU.uBeat.value = BEAT.pulse * (0.5 + 0.5 * BEAT.energy) * (CALM.on ? 0.2 : 1);
     MU.uBeatT.value = beats;
     MU.uEnergy.value = BEAT.energy;
   }

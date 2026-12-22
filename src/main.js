@@ -8,6 +8,8 @@ import { ENV, RIDER } from './tubes.js';
 import { initSky } from './sky.js';
 import { FreefallFX } from './freefall.js';
 import { Flyby } from './flyby.js';
+import { CALM, setCalm, wantsCalm } from './calm.js';
+import { VIEW_NAME, nextView, newOutside, outsideShot, outsideStep, peek } from './outside.js';
 import { Post, Particles, Fireworks, ringBurst, makeDust } from './fx.js';
 import { makeRider, riderReady, riderCheer, riderBump, riderBrace } from './rider.js';
 import { Audio } from './audio.js';
@@ -116,6 +118,7 @@ save.wins = save.wins || {};
 // bank and corkscrew and made hoops/gates harder to read). A choice made in the
 // pause menu is kept.
 if (!save.settings.rollChosen) save.settings.roll = 'gentle';
+setCalm(wantsCalm(save.settings));
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} };
 const holo = new HoloMap(park, save);
 const recap = new Recap();
@@ -1300,20 +1303,36 @@ function poseRider(dt) {
   body.visible = !first;
   if (!vr) {
     S.shake = Math.max(0, S.shake - dt);
-    const sh = S.shake * 0.6;
+    const sh = S.shake * (CALM.on ? 0.1 : 0.6);
     if (first) camera.position.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0.15);
     else if (split > 1) camera.position.set((Math.random() - 0.5) * sh, 2.1 + (Math.random() - 0.5) * sh, 6.6); // smaller views: sit closer
     else camera.position.set((Math.random() - 0.5) * sh, 2.7 + (Math.random() - 0.5) * sh, 9.5);
     camera.rotation.set(first ? 0 : -0.19, 0, 0);
     if (!first) chaseCam(headUp);
+    const out = outsideCam(dt, headUp, first);
     const vel = S.v + S.boost + S.draft;
     let fov = (first ? 78 : 70) + Math.max(0, Math.min(24, (vel - 25) * 0.45)) + (S.ff ? 14 * Math.sin(Math.PI * Math.min(1, S.ff.t / S.ff.D)) : 0) - (1 - (S.ts ?? 1)) * 12;
     // portrait phones: keep the horizontal view wide enough to read the tube
+    fov += (outs[cur].fov - fov) * out;
     if (camera.aspect > 2.4) fov -= 16; // letterbox-wide split views: keep the rider big
     const fovT = camera.aspect < 1.2 ? Math.min(118, 2 * Math.atan(Math.tan(fov * Math.PI / 360) * 1.2 / camera.aspect) * 180 / Math.PI) : fov;
     camera.fov += (fovT - camera.fov) * Math.min(1, dt * 3);
     camera.updateProjectionMatrix();
   }
+}
+
+// Outside view: blend from the chase camera out through the wall and back.
+const outs = Array.from({ length: 4 }, newOutside), _om = new THREE.Matrix4(), _oq = new THREE.Quaternion(), _op = new THREE.Vector3();
+function outsideCam(dt, headUp, first) {
+  const o = outs[cur], live = S.mode === 'ride' && !S.auto && !S.warp && !S.recap && !(S.count > 0) && !S.done;
+  const five = fiveLook.mesh && fiveLook.k > 0.01;
+  outsideShot(o, S, S.mode === 'ride' ? dt : 0, live && split === 1 && !first && save.settings.shots !== false && save.settings.view !== 'outside' && !S.ff && !S.air && !(S.ko > 0) && !five);
+  const k = outsideStep(o, dt, S, live && save.settings.view === 'outside' && !five, player.position, headUp, fr.tan);
+  if (k <= 0) return 0;
+  rig.updateMatrixWorld(); rig.worldToLocal(_op.copy(o.pos));
+  _om.lookAt(o.pos, o.look, o.up); _oq.setFromRotationMatrix(_om).premultiply(rig.quaternion.clone().invert());
+  camera.position.lerp(_op, k); camera.quaternion.slerp(_oq, k);
+  return k;
 }
 
 // Chase camera: 9.5 m back in the rider's frame cuts through the wall on tight
@@ -1375,7 +1394,7 @@ function updateStreaks(dt) {
   const vel = S.v + S.boost + S.draft;
   const a = streakGeo.attributes.position.array;
   const e = S.edge, len = vel * 0.05 + 0.5;
-  const showIt = !S.warp && vel > 30;
+  const showIt = !S.warp && vel > 30 && outs[0].k < 0.3;
   streaks.material.opacity = showIt ? Math.min(0.6, (vel - 30) / 40) + (S.hypeOn > 0 ? 0.1 : 0) : 0;
   streaks.material.color.set(S.hypeOn > 0 ? 0xff9bd4 : 0xbff6ff);
   for (let i = 0; i < STREAKS; i++) {
@@ -1420,7 +1439,7 @@ function refreshMenus() {
   document.querySelectorAll('.stats').forEach((el) => { el.textContent = tour + (ridden ? `${ridden} of 45 slides ridden · ${stars} ★${eb}` : eb.slice(3)); });
   document.querySelectorAll('[data-setting]').forEach((b) => {
     const k = b.dataset.setting, v = save.settings[k];
-    const [ic, name, val, on] = { view: ['🎥', 'Camera', v === 'first' ? 'First person' : 'Chase', true], comfort: ['🌀', 'Comfort vignette', v ? 'On' : 'Off', !!v],
+    const [ic, name, val, on] = { calm: ['⚡', 'Reduce flashing', CALM.on ? 'On' : 'Off', CALM.on], view: ['🎥', 'Camera', VIEW_NAME[v] || 'Chase', true], shots: ['🛰', 'Outside shots', v === false ? 'Off' : 'On', v !== false], comfort: ['🌀', 'Comfort vignette', v ? 'On' : 'Off', !!v],
       roll: ['↻', 'Camera roll', v === 'full' ? 'Full' : 'Gentle', v === 'full'], muted: ['🔊', 'Sound', v ? 'Off' : 'On', !v],
       difficulty: ['🏁', 'Rivals', (DIFFS[v] || DIFFS.race).label, v !== 'chill'] }[k];
     b.innerHTML = `<span class="ic">${ic}</span><span class="nm">${name}</span><b class="${on ? 'on' : ''}">${val}</b>`;
@@ -1440,7 +1459,7 @@ function refreshMenus() {
   }
 }
 function show(id) {
-  for (const s of ['title', 'pause', 'help', 'credits', 'controls']) $(s).hidden = s !== id;
+  for (const s of ['title', 'warn', 'pause', 'help', 'credits', 'controls']) $(s).hidden = s !== id;
   if (id === 'controls') menus.render();
   menus.prompts();
   // pads get a focused button on every screen
@@ -1500,7 +1519,9 @@ document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { audi
 document.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => show(S.mode === 'title' ? 'title' : 'pause'));
 document.querySelectorAll('[data-setting]').forEach((b) => b.onclick = () => {
   const k = b.dataset.setting;
-  if (k === 'view') save.settings.view = save.settings.view === 'first' ? 'chase' : 'first';
+  if (k === 'view') save.settings.view = nextView(save.settings.view);
+  if (k === 'calm') { save.settings.calm = !CALM.on; setCalm(save.settings.calm); }
+  if (k === 'shots') save.settings.shots = save.settings.shots === false;
   if (k === 'comfort') save.settings.comfort = !save.settings.comfort;
   if (k === 'difficulty') { const d = Object.keys(DIFFS); save.settings.difficulty = d[(d.indexOf(save.settings.difficulty || 'race') + 1) % d.length]; }
   if (k === 'roll') { save.settings.roll = save.settings.roll === 'full' ? 'gentle' : 'full'; save.settings.rollChosen = true; }
@@ -1767,6 +1788,7 @@ function splitFrame(dt, rdt, draw) {
       particles.mat.uniforms.uPx.value = px; dust.material.uniforms.uPx.value = px;
       const cw = camWorld();
       for (const u of L.updaters) u(S.t, cw);
+      peek(v.i >= 0 ? outs[v.i] : null, S, player.position);
       renderer.render(scene, camera);
     };
     if (v.i >= 0) withPlayer(v.i, draw1);
@@ -1789,6 +1811,9 @@ function splitFrame(dt, rdt, draw) {
 window.__boot?.set(0.45);
 enterLevel(1);
 startEdge(S.level.edges[0]);
+// The warning waits under the intro and comes before the start menu, every launch.
+$('warn-ok').onclick = () => { if ($('warn').hidden) return; audio.start(); if (!music.key) music.play('title'); show('title'); };
+show('warn'); $('warn-ok').focus({ preventScroll: true });
 window.__boot?.set(0.7);
 
 const clock = new THREE.Clock();
@@ -1807,16 +1832,16 @@ function frame(dt, draw) {
     else if (S.mode === 'paused' && !$('pause').hidden) pause(false);
     else if (S.mode === 'title' && !$('title').hidden) startRide(1);
   }
-  if ($('party').hidden && (input.take('Escape') || input.take('KeyP'))) { if (holo.expanded) holo.toggle(false); else if (!$('controls').hidden || !$('help').hidden || !$('credits').hidden) menus.back(); else pause(S.mode === 'ride'); }
-  if (S.mode === 'ride' && !inMenu && pads.actHit('camera')) { save.settings.view = save.settings.view === 'first' ? 'chase' : 'first'; persist(); }
+  if ($('party').hidden && (input.take('Escape') || input.take('KeyP'))) { if (holo.expanded) holo.toggle(false); else if (!$('warn').hidden) $('warn-ok').click(); else if (!$('controls').hidden || !$('help').hidden || !$('credits').hidden) menus.back(); else pause(S.mode === 'ride'); }
+  if (S.mode === 'ride' && !inMenu && pads.actHit('camera')) { save.settings.view = nextView(save.settings.view); persist(); }
   if (S.mode === 'ride' && holo.expanded && pads.hit(1)) holo.toggle(false);
-  if (input.take('KeyC') && S.mode !== 'title') { save.settings.view = save.settings.view === 'first' ? 'chase' : 'first'; persist(); }
+  if (input.take('KeyC') && S.mode !== 'title') { save.settings.view = nextView(save.settings.view); persist(); }
   const mapOK = S.mode === 'ride' && !S.auto && split === 1;
   if (!mapOK && holo.expanded) holo.toggle(false);
   if ((input.take('KeyM') || input.take('Tab') || (input.xr.map && !S.xrMapWas) || (!inMenu && pads.actHit('map'))) && mapOK) toggleMap();
   S.xrMapWas = input.xr.map;
   if (!$('party').hidden) lobbyTick();
-  else if (input.take('Enter') && S.mode === 'title') startRide(1);
+  else if ($('warn').hidden && input.take('Enter') && S.mode === 'title') startRide(1);
   if (split > 1) { splitFrame(dt, rdt, draw); return; }
 
   let inp = S.auto ? { steer: Math.sin(S.t * 0.6) * 0.5, tuck: 0, brake: 0, hype: 0 } : input.read();
@@ -1898,7 +1923,8 @@ function frame(dt, draw) {
   input.endFrame();
   if (draw) {
     const vel = S.v + S.boost + S.draft;
-    post.render(Math.min(0.85, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.15 : 0)), flash);
+    peek(renderer.xr.isPresenting ? null : outs[0], S, player.position);
+    post.render((1 - 0.8 * Math.min(1, outs[0].k)) * Math.min(0.85, Math.max(0, (vel - 45) / 40) + (S.hypeOn > 0 ? 0.15 : 0)), flash, S.t);
     holo.render(renderer);
     if (S.mode === 'ride' && !window.__SS.noAdapt) perfTick(rdt);
   }
@@ -1950,6 +1976,7 @@ function updateCuts(dt) {
 
 // fireworks beside the track ahead: n shells
 function celebrate(n) {
+  if (CALM.on) n = Math.min(1, n - 1);
   const e = S.edge, L = S.level;
   for (let i = 0; i < n; i++) {
     sampleFrame(e.path, Math.min(e.path.len, S.s + 90 + Math.random() * 220), fr);
@@ -2052,4 +2079,4 @@ function sim(sec, auto = true) {
   }
   return { log };
 }
-window.__SS = { arcade, BEAT, THREE, xr, sim, frame, step: (dt, inp) => { S.count = 0; if (!S.warp) arcade.orbStep(dt); if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
+window.__SS = { MU, outs, arcade, BEAT, THREE, xr, sim, frame, step: (dt, inp) => { S.count = 0; if (!S.warp) arcade.orbStep(dt); if (S.warp) updateWarp(dt); else { step(dt, inp); if (!S.warp) stepRivals(dt); } }, recap, objectiveInfo, hud: () => hud, partyCheck, humans, pads, menus, touch, perf, input, post, particles, fireworks, celebrate, stopLoop: () => renderer.setAnimationLoop(null), S, players, startParty, addRideFeatures, fiveLook: () => fiveLook, endParty, openParty, lobby, layout, save, park, enterLevel, startRide, startEdge, levels, renderer, scene, camera, rivals, music };
