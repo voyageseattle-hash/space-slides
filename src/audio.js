@@ -26,6 +26,7 @@ export const LEVELS = {
   pickup: 8, pad: 10, bump: 8, cannon: 8.5, choose: 10.5,
   star: 5.5, crash: 8, launch: 7, catch: 1.5, splashHit: 7, warp: 4,
   slowIn: 4, slowOut: 4, swell: 2, trick: 4,
+  pump: 7, count: 8, power: 6, wave: 7, lap: 5,
   tone: 0, noise: 0,
 };
 export class Audio {
@@ -158,6 +159,12 @@ export class Audio {
   bump() { this.lv('bump'); this._t(110, 0.14, 'triangle', 0.12, 0.5, 900); }
   choose() { this.lv('choose'); this._t(1046, 0.07, 'sine', 0.06); }
   star() { this.lv('star'); this.duck(0.6, 0.25); [0, 4, 7, 12].forEach((n, i) => this._t(659 * Math.pow(2, n / 12), 0.22, 'triangle', 0.1, 0, 5000, i * 0.07)); }
+  // beat pump: a tuned kick that climbs a pentatonic with the chain
+  pump(n) { this.lv('pump'); const f = 196 * Math.pow(2, [0, 3, 5, 7, 10, 12, 15, 17][Math.min(7, n - 1)] / 12); this._t(f / 2, 0.12, 'sine', 0.14, 0.6); this._t(f * 2, 0.1, 'triangle', 0.045 + 0.004 * n); }
+  count(go) { this.lv('count'); if (go) { this.duck(0.6, 0.2); [0, 7, 12].forEach((k) => this._t(523 * Math.pow(2, k / 12), 0.5, 'square', 0.035, 0, 4000)); } else this._t(523, 0.14, 'square', 0.05, 0, 3000); }
+  power(use) { this.lv('power'); (use ? [0, 7, 12, 19] : [0, 4, 9]).forEach((k, i) => this._t(587 * Math.pow(2, k / 12), 0.18, 'triangle', 0.08, 0, 6000, i * 0.05)); if (use) this._t(140, 0.6, 'sawtooth', 0.06, 5, 2400); }
+  wave() { this.lv('wave'); this.duck(0.6, 0.4); this._t(70, 1.1, 'sine', 0.16, 1.6); this._n(1.2, 'lowpass', 500, 3200, 0.16, 0, 0.8); }
+  lap(last) { this.lv('lap'); this.duck(0.55, 0.4); (last ? [0, 4, 7, 12, 16, 19] : [0, 7, 12]).forEach((k, i) => this._t(440 * Math.pow(2, k / 12), 0.3, 'square', 0.03, 0, 4500, i * 0.07)); }
   crash() { this.lv('crash'); this.duck(0.45, 0.3); this._t(90, 0.5, 'sawtooth', 0.14, 0.4, 600); this._t(220, 0.25, 'square', 0.05, 0.3, 1200); }
   launch(dur) { this.lv('launch'); this.duck(0.6, 0.3); this._t(70, 0.6, 'sawtooth', 0.09, 0.4, 900); this._t(220, dur, 'sawtooth', 0.04, 4, 3200); this._t(330, dur, 'sine', 0.03, 4); }
   catch() { this.lv('catch'); this.duck(0.55, 0.2); this._t(55, 0.9, 'sine', 0.22, 0.5); this._t(110, 0.5, 'square', 0.05, 0.6, 1200); this._t(880, 0.25, 'sine', 0.05, 1.5); }

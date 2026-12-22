@@ -333,6 +333,35 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 #recap .card .v{text-shadow:0 2px 0 #1a0f3a,0 4px 0 #0d0824,0 6px 10px #000a}
 #recap .bars{box-shadow:inset 0 2px 4px #000a}
 @media (prefers-reduced-motion:reduce){#obj{transform:translateX(-50%)}}
+
+#fork .tg{letter-spacing:.12em;font-size:12px;opacity:.95}#fork .arrow.sel .tg{color:#071526}
+/* ===== game.css: race layer (feed, countdown, pump, powers, coach) ===== */
+#feed{height:24px;margin-top:4px;font:400 20px/24px var(--disp);letter-spacing:.02em;text-shadow:0 2px 0 #0d0824,0 4px 10px #000}
+#feed.quiet{font:800 15px/24px Nunito,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#feed.on{animation:feed .35s cubic-bezier(.2,1.5,.4,1)}
+@keyframes feed{0%{transform:translateX(-24px) scale(.8);opacity:0}100%{transform:none;opacity:1}}
+#count{position:absolute;left:50%;top:40%;font:400 clamp(90px,16vw,180px)/1 var(--disp);color:var(--gold);opacity:0;text-shadow:0 4px 0 #ffffff66,0 10px 0 #7a3a08,0 18px 40px #000c;transform:translate(-50%,-10%)}
+#count.go{color:#9fffb0;text-shadow:0 4px 0 #ffffff88,0 10px 0 #0b6a3a,0 0 70px #9fffb0}
+#count.on{animation:count .8s cubic-bezier(.2,1.3,.4,1) forwards}
+@keyframes count{0%{opacity:0;transform:translate(-50%,-10%) scale(2.1)}22%{opacity:1;transform:translate(-50%,-10%) scale(1)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-10%) scale(.8)}}
+#pumpn{height:26px;font:400 calc(18px + var(--n,0)*1px)/26px var(--disp);color:#9fffb0;text-shadow:0 2px 0 #0b4a2a,0 0 calc(var(--n,0)*3px) #9fffb0}
+#pow,.pv-pow{display:none;align-items:center;gap:8px;color:var(--pw)}
+#pow.has,.pv-pow.has{display:flex}
+#pow svg,.pv-pow svg{width:46px;height:46px;padding:8px;border-radius:50%;box-sizing:border-box;background:radial-gradient(circle at 50% 30%,#1b2f6a,#060d22);box-shadow:inset 0 2px 0 #ffffff33,0 0 0 3px var(--pw),0 0 18px var(--pw);filter:drop-shadow(0 2px 0 #0008)}
+#pow b,.pv-pow b{font:400 20px var(--disp);text-shadow:0 2px 0 #0d0824}
+#pow:not(.held) svg{box-shadow:inset 0 2px 0 #ffffff33,0 0 0 3px color-mix(in srgb,var(--pw) calc(var(--k)*100%),#ffffff20)}
+#pow.held svg{animation:powin .4s cubic-bezier(.2,1.7,.4,1)}
+@keyframes powin{0%{transform:scale(0) rotate(-90deg)}100%{transform:none}}
+#pow{position:absolute;left:24px;bottom:130px}
+.pv-pow svg{width:32px;height:32px;padding:6px}.pv-pow b{font-size:14px}
+#coach{position:absolute;left:50%;bottom:150px;transform:translate(-50%,12px);padding:10px 20px;border-radius:16px;background:#06122ae0;border:2px solid #7ff6ff66;font:800 18px Nunito,system-ui,sans-serif;color:#fff;opacity:0;transition:opacity .25s,transform .25s;box-shadow:inset 0 1px 0 #ffffff33,0 10px 26px #000a;text-align:center;max-width:80vw}
+#coach.on{opacity:1;transform:translate(-50%,0)}
+#coach.ok{border-color:#9fffb0;background:#0b4a2ae0}#coach.ok::after{content:" ✓";color:#9fffb0}
+#hud.mapopen #coach,#hud.mapopen #count{display:none}
+body.dev-touch #coach{bottom:auto;top:92px;font-size:15px}body.dev-touch #pow{bottom:150px}
+.title-opts{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.title-opts .tog{padding:8px 12px;font-size:14px}
+@media (max-height:500px){#pow{bottom:96px}#pow svg{width:36px;height:36px}#feed{font-size:16px;height:20px}}
 </style>
 </head>
 <body>
@@ -340,7 +369,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 <div id="app"></div>
 
 <div id="hud" hidden>
-  <div id="tl"><div id="place">4th</div><div id="slide"></div><div id="timer"></div></div>
+  <div id="tl"><div id="place">4th</div><div id="slide"></div><div id="timer"></div><div id="feed"></div></div>
   <button id="pausebtn" aria-label="Pause">❚❚</button>
   <canvas id="minimap" width="400" height="260" hidden></canvas>
   <div id="maphint" hidden>DRAG OR STEER TO SPIN · <span data-act="map"></span> CLOSES</div>
@@ -353,11 +382,14 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
   <div id="trick"></div>
   <div id="course"></div>
   <div id="trickline"></div>
+  <div id="count"></div>
+  <div id="coach"></div>
+  <div id="pow"></div>
   <div id="draft" hidden>SLIPSTREAM</div>
   <div id="bl"><div id="hype"><small>HYPE <span class="rk">READY · <span data-act="hype"></span></span></small><div id="hypebar"><div id="hypefill"></div></div></div><div id="meters"><div id="ammo" title="Water cannon"></div><small class="mk"><span data-act="cannon"></span></small><div id="slowm"><small>SLO-MO <span data-act="slow"></span></small><div id="slowbar"><div id="slowfill"></div></div></div></div></div>
   <div id="slowfx"></div>
   <button id="hypebtn">HYPE</button>
-  <div id="bc"><div id="speed">0</div><small>km/h</small></div>
+  <div id="bc"><div id="speed">0</div><small>km/h</small><div id="pumpn"></div></div>
   <div id="br"><div id="combo"></div><div id="score">0</div></div>
   <div id="flash"></div>
 </div>
@@ -370,7 +402,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
     <button class="big alt" id="endless">Endless ∞<small class="mg">Keep your flow alive · beat your best</small></button>
     <button class="big party" id="party-open">Party · 2–4 players<small class="mg">Split screen · most points wins each round</small></button>
     <button class="big vr-btn" hidden>Ride in VR</button>
-    <div class="label">Or start at a level</div>
+    <div class="title-opts"><div class="label">Or start at a level</div><button class="ghost tog" data-setting="difficulty"></button></div>
     <div class="row" id="level-pick"></div>
     <div class="stats"></div>
     <div class="links"><button class="link" data-open="help">How to play</button><button class="link" data-open="controls">Controls</button><button class="link" data-open="credits">Music credits</button></div>
@@ -396,12 +428,14 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
 <div id="help" class="overlay" hidden>
   <div class="panel help">
     <h2>How to play</h2>
-    <p><b>Race:</b> a 5-park tour. Win each heat against 3 rivals and earn 3 medals per park (Win, Stunts, Route) to raise your tour rank. <b>Endless:</b> keep your Flow meter alive as zones speed up. <b>Party:</b> 2 to 4 split screen, most points wins each round.</p>
+    <p><b>Race:</b> a 5-park tour, two laps a park. Win each heat against Nova, Blitz and Mochi and earn 3 medals per park (Win, Stunts, Route) to raise your tour rank. <b>Endless:</b> keep your Flow meter alive as zones speed up. <b>Party:</b> 2 to 4 split screen, most points wins each round.</p>
     <p><b>Lean:</b> <span data-act="steer"></span>. Lean far enough and you roll right over the top.</p>
     <p><b>Forks:</b> push left or right to pick a branch. Each push moves one branch, and the pick locks in just before the split.</p>
     <p><b>Tricks</b> (yours, gold TRICK cards): in the air steer to spin, hold tuck to front flip, hold brake to backflip, press cannon to grab. Land flips upright and on the beat. On the tube: roll over the top on purpose, chain rolls, hold a wall ride or a ceiling ride. Loops and corkscrews are the course (small COURSE tag).</p>
     <p><b>Big launches:</b> listen for the swell, then steer through the 3 stunt hoops in the air.</p>
-    <p><b>Tuck</b> for speed: <span data-act="tuck"></span>. <b>Brake:</b> <span data-act="brake"></span>.</p>
+    <p><b>Beat pump:</b> tap <span data-act="tuck"></span> as the ring closes on your tube, right on the beat. Each tap in a row surges harder, up to ×8. Tap it on GO for a rocket start.</p>
+    <p><b>Power orbs</b> hold one power at a time. Press <span data-act="cannon"></span> to use it: shield, magnet, wave or rocket.</p>
+    <p><b>Hold tuck</b> for speed: <span data-act="tuck"></span>. <b>Brake:</b> <span data-act="brake"></span>.</p>
     <p><b>Hoops</b> give boost. Hit them on the beat for PERFECT.</p>
     <p><b>Spinners:</b> line up with the gap or you splash.</p>
     <p><b>Water cannon</b> <span data-act="cannon"></span> knocks riders off their tubes. Ram them from behind to bump them. Hold <b>brake</b> once stopped to paddle backwards.</p>
@@ -440,6 +474,7 @@ body.dev-touch #draft{bottom:calc(96px + env(safe-area-inset-bottom))}
       <button class="ghost tog" data-setting="roll"></button>
       <button class="ghost tog" data-setting="comfort"></button>
       <button class="ghost tog" data-setting="muted"></button>
+      <button class="ghost tog" data-setting="difficulty"></button>
     </div>
     <div class="grid3">
       <button class="ghost" data-open="controls">🎮 Controls</button>

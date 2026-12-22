@@ -2,6 +2,15 @@
 // screen edges, one big pop-up line. A canvas copy rides on the tube in VR.
 import * as THREE from 'three';
 import { KIND_COLORS } from './level.js';
+import { POWERS, powerIcon } from './arcade.js';
+
+// held power: full icon; running power: icon with a draining ring
+export function powerSlot(el, k, held) {
+  el.className = `${el.className.split(' ')[0]}${k ? ' has' : ''}${held ? ' held' : ''}`;
+  if (!k) { el.innerHTML = ''; return; }
+  el.style.setProperty('--pw', POWERS[k].color); el.style.setProperty('--k', 1);
+  el.innerHTML = `${powerIcon(k)}<b>${POWERS[k].name}</b>`;
+}
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +40,7 @@ export class HUD {
     this.el.hidden = !on; this.panel.visible = on && this.vr;
   }
   clearCallouts() {
-    for (const id of ['pop', 'results', 'level-card', 'trick', 'course']) { const el = $(id); if (el) { el.classList.remove('on'); el.textContent = ''; } }
+    for (const id of ['pop', 'results', 'level-card', 'trick', 'course', 'count', 'feed']) { const el = $(id); if (el) { el.classList.remove('on'); el.textContent = ''; } }
     this.popT = 0; this.popText = '';
   }
   setVR(on) { this.vr = on; this.panel.visible = on; this.el.classList.toggle('vr', on); }
@@ -74,6 +83,19 @@ export class HUD {
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     if (!(this.popT > 0.6)) { this.popText = text; this.popT = 1.1; }
   }
+  // race line under your place: events pop, gaps just tick over
+  feed(text, color = '#fff', quiet) {
+    const el = $('feed');
+    if (el._t !== text) { el._t = text; el.textContent = text; }
+    el.style.color = color;
+    el.classList.toggle('quiet', !!quiet);
+    if (!quiet && text) { el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  }
+  count(t) {
+    const el = $('count'); el.textContent = t; el.classList.toggle('go', t === 'GO!');
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    this.popText = t; this.popT = 0.8;
+  }
   live(text) { this.set('trickline', text); }
   objective(html, key, low) {
     if (this.objKey !== key) { this.objKey = key; $('obj').innerHTML = html; }
@@ -115,11 +137,18 @@ export class HUD {
   update(S, dt, rivals) {
     if (S.mode === 'title' || !S.level) return;
     const e = S.edge, vel = S.v + S.boost + S.draft;
-    const kmh = Math.round(vel * 3.6);
+    const kmh = S.count > 0 ? 0 : Math.round(vel * 3.6);
     this.set('speed', String(kmh));
     this.set('place', ORD[S.place]);
     this.set('score', S.score.toLocaleString());
     const cx = Math.floor(S.combo);
+    const pn = S.pumpN || 0;
+    this.set('pumpn', pn > 1 ? `♪ ×${pn}` : '');
+    if (this.pnWas !== pn) { this.pnWas = pn; $('pumpn').style.setProperty('--n', pn); }
+    const pw = S.power || (S.shieldT > 0 ? 'shield' : S.magnetT > 0 ? 'magnet' : S.rocketT > 0 ? 'rocket' : null);
+    const pk = `${pw}|${S.power ? 1 : 0}`;
+    if (this.pwKey !== pk) { this.pwKey = pk; powerSlot($('pow'), pw, !!S.power); }
+    if (pw && !S.power) $('pow').style.setProperty('--k', (S[pw + 'T'] / POWERS[pw].secs).toFixed(3));
     this.set('combo', cx > 1 ? `×${cx}` : '');
     this.set('timer', e.kind !== 'entry' ? `${S.edgeTime.toFixed(1)} / ${e.data.seconds}s` : '');
     $('timer').className = e.kind !== 'entry' && S.edgeTime > e.data.seconds ? 'over' : '';
@@ -143,7 +172,7 @@ export class HUD {
           const hidden = o.edge.kind === 'secret' && !save?.secrets[`${S.level.data.id}-${o.edge.data.id}`];
           const name = hidden ? '? ? ?' : o.edge.data.name;
           const arrow = pos === 'l' ? '◀' : pos === 'r' ? '▶' : '▲';
-          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}${i === S.choice && S.forkLock ? '<b class="lk">LOCKED</b>' : ''}</div>`;
+          return `<div class="arrow ${pos} ${i === S.choice ? 'sel' : ''}" style="--k:${o.color || KIND_COLORS[o.edge.kind]}"><i>${arrow}</i>${esc(name)}${i === S.choice && S.forkLock ? '<b class="lk">LOCKED</b>' : o.tag ? `<b class="lk tg">${o.tag}</b>` : ''}</div>`;
         }).join('');
         fk.classList.toggle('locked', !!S.forkLock);
       }
