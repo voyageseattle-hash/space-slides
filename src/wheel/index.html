@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Big Wheel test ride</title>
+<meta name="claude:search" content="Playable 3D test of the Big Wheel from the game Space Slides: ride an inflatable tube inside a giant spinning hamster-wheel ring of clear water tube, line up with a moving door and shoot out of an exit before three rivals. Neon purple and cyan rings in a wire cage in space. Keyboard, gamepad and touch.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap">
+<style>
+:root{color-scheme:dark;--disp:"Lilita One","Arial Rounded MT Bold",Arial,sans-serif;--ink:#f2f8ff}
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:#050b20;color:var(--ink);font:700 17px/1.45 Nunito,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+#view,#view canvas{position:fixed;inset:0;width:100%;height:100%;display:block}[hidden]{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;padding:max(16px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));text-shadow:0 2px 6px #000a}
+body.menu #hud{visibility:hidden}
+#tl{position:absolute;display:grid;gap:4px}#place{font:400 62px/.9 var(--disp)}#place small{font-size:26px}
+#esc{display:flex;gap:8px;align-items:center}#esc i{width:26px;height:26px;border-radius:50%;border:4px solid #ffffff99;background:#04102e88}#esc i.on{border-color:#ff5fb0;background:radial-gradient(#04102e 34%,#ff5fb0 38%)}
+#nums{font-size:17px;font-variant-numeric:tabular-nums}
+#tr{position:absolute;right:max(18px,env(safe-area-inset-right));display:flex;gap:10px;align-items:flex-start}#dial{width:150px;height:150px}
+#pausebtn{pointer-events:auto;width:46px;height:46px;border-radius:14px;border:2px solid #ffffff55;background:#06122a99;color:#fff;font:900 17px Nunito,sans-serif;cursor:pointer}
+#toasts{position:absolute;right:max(18px,env(safe-area-inset-right));top:182px;text-align:right;font-size:18px}
+#pop{position:absolute;left:0;right:0;top:19%;text-align:center;opacity:0;transition:opacity .25s}#pop.go{opacity:1;animation:in .25s}#pop b{display:block;font:400 clamp(30px,5.4vw,60px)/1 var(--disp);-webkit-text-stroke:7px #04102e;paint-order:stroke fill}#pop span{display:block;font-size:19px;margin-top:8px}
+@keyframes in{from{transform:scale(1.35)}}
+#tip{position:absolute;left:50%;top:9%;transform:translateX(-50%);max-width:min(560px,56vw);text-align:center;background:#06122acc;border-radius:14px;padding:8px 16px;opacity:0;transition:opacity .3s}#tip.on{opacity:1}
+#sync{position:absolute;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(520px,calc(100vw - 36px));opacity:0;transition:opacity .2s;text-align:center}#sync.on{opacity:1}
+#sync header{display:flex;justify-content:space-between;align-items:baseline;font-size:18px}#cmd{font:400 30px/1.1 var(--disp)}
+#sync[data-c=ok] #cmd{color:#7dffb0}#sync[data-c=up] #cmd{color:#ffd05e}#sync[data-c=down] #cmd{color:#ff9a8a}
+#bar{position:relative;height:26px;margin-top:4px;border-radius:13px;background:#04102ed9;border:2px solid #ffffff66}#zone{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);background:#35d982;border-radius:8px}
+#mark{position:absolute;top:-6px;bottom:-6px;width:9px;margin-left:-4.5px;border-radius:5px;background:#fff;box-shadow:0 0 0 3px #04102e}
+#bar span{position:absolute;top:0;line-height:22px;font-size:14px;color:#cfe2ff}#bar .l{left:12px}#bar .r{right:12px}
+.menu{position:fixed;inset:0;display:flex;align-items:center;padding:max(20px,env(safe-area-inset-top)) max(6vw,20px);overflow:auto}
+.card{width:min(440px,100%);margin:auto 0;background:#07153ae6;border:2px solid #7fb4ff55;border-radius:24px;padding:26px 28px}
+h1{font:400 clamp(40px,6vw,58px)/.98 var(--disp);margin:0}h2{font:400 42px/1 var(--disp);margin:0 0 14px}.card p{margin:12px 0 0}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:16px 0 0}.keys dt{font-weight:900;color:#ffd05e}.keys dd{margin:0}
+.btn{display:block;width:100%;min-height:54px;margin-top:14px;border:0;border-radius:16px;background:#123072;color:#fff;font:400 22px var(--disp);cursor:pointer}.btn.main{background:#ff4fa6;color:#fff;font-size:28px;min-height:64px}
+.btn:hover{filter:brightness(1.15)}.btn:focus-visible,#pausebtn:focus-visible{outline:4px solid #ffe27a;outline-offset:2px}
+#ostats{margin:0}#ostats div{display:flex;justify-content:space-between;border-top:1.5px solid #ffffff22;padding:7px 0}#ostats dt{color:#bcd3f7}#ostats dd{margin:0;font-weight:900;font-variant-numeric:tabular-nums}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font:400 30px var(--disp);background:#050b20}
+/* touch controls (see ../touch.js) */
+#tzone,#tbtns,#tb-hype,#tb-cannon,#tb-slow{display:none}
+.dev-touch #tzone{display:block;position:absolute;left:0;bottom:0;width:55%;height:75%;pointer-events:auto;touch-action:none}
+#tring{position:fixed;left:-60px;top:-60px;width:120px;height:120px;border-radius:50%;border:2px solid #ffffff55;opacity:0;transition:opacity .15s;pointer-events:none}#tring.on{opacity:1}
+#tknob{position:absolute;left:34px;top:34px;width:52px;height:52px;border-radius:50%;background:#ffffffcc;box-shadow:0 0 18px #59eafa}
+.dev-touch #tbtns{display:block;position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));width:230px;height:120px;pointer-events:none}
+.tb{position:absolute;pointer-events:auto;touch-action:none;border-radius:50%;font:400 17px var(--disp);color:#fff;background:#06122a99;border:3px solid #ffffff55}.tb.down{transform:scale(.92);filter:brightness(1.4)}
+#tb-tuck{right:0;bottom:0;width:108px;height:108px;border-color:#ffd05e}#tb-brake{right:120px;bottom:4px;width:86px;height:86px;border-color:#ff9a8a}
+.dev-touch #sync{bottom:auto;top:max(70px,calc(env(safe-area-inset-top) + 62px));width:min(340px,42vw)}.dev-touch #tip{top:auto;bottom:34%}.dev-touch #pop{top:42%}
+@media(max-width:700px){#dial{width:108px;height:108px}#toasts{top:140px;font-size:16px}#place{font-size:46px}#tip{max-width:86vw;top:24%}.dev-touch #toasts{top:252px}#tip{width:86vw;box-sizing:border-box}.dev-touch #tip{top:auto;bottom:128px;font-size:15px}.dev-touch #sync{top:170px;width:calc(100vw - 36px)}.dev-touch #tbtns{transform:scale(.86);transform-origin:100% 100%}}
+@media(max-height:480px){.card{padding:16px 22px}.menu .keys{gap:2px 14px}h1{font-size:38px}#dial{width:112px;height:112px}#toasts{top:140px}#pop b{font-size:34px}.dev-touch #sync{top:12px}}
+@media (max-height:430px){#title{zoom:.8}}
+</style></head><body class="menu">
+<div id="view"></div>
+<div id="hud">
+  <div id="tl"><div id="place"></div><div id="esc" aria-label="Escapes"></div><div id="nums"><span id="time"></span> &nbsp; <span id="score"></span></div></div>
+  <div id="tr"><canvas id="dial" width="360" height="360" aria-label="Map of the wheel"></canvas><button id="pausebtn" aria-label="Pause">II</button></div>
+  <div id="toasts"></div><div id="tip" role="status"></div><div id="pop"></div>
+  <div id="sync"><header><span id="exname"></span><b id="cmd"></b><span id="exdist"></span></header><div id="bar"><span class="l">early</span><span class="r">late</span><div id="zone"></div><div id="mark"></div></div></div>
+</div>
+<div id="loading">Filling the tubes…</div>
+<section class="menu" id="title" hidden><div class="card"><h1>The Big Wheel</h1>
+  <p>The wheel spins against you, and its green doors sweep past three exits. Be at an exit when a door is, and you shoot out. First to three escapes wins.</p>
+  <dl class="keys"><dt>← →</dt><dd>Steer, and dodge the posts and hammers</dd><dt>↑</dt><dd>Tuck: go faster if you’re late</dd><dt>↓</dt><dd>Brake: slow down if you’re early</dd></dl>
+  <p>A controller or touch works too.</p><button class="btn main" id="go">Ride</button><p id="best"></p></div></section>
+<section class="menu" id="pause" hidden><div class="card"><h2>Paused</h2><button class="btn main" id="resume">Keep riding</button><button class="btn" id="restart">Start over</button><button class="btn" id="mute">Sound off</button></div></section>
+<section class="menu" id="over" hidden><div class="card"><h2 id="oplace"></h2><dl id="ostats"></dl><button class="btn main" id="again">Ride again</button></div></section>
+<script type="module">/*BUNDLE*/</script>
+</body></html>
