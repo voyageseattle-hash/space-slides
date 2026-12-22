@@ -34,6 +34,7 @@ const HEAD = GLSL_LIB + /* glsl */`
   uniform float uBeat, uBeatT, uEnergy, uHype, uSpeed;
   uniform float uLaneN, uLaneFrom, uLaneSel; uniform vec3 uLaneCol[4];
   uniform samplerCube uEnv; uniform vec3 uRider;
+  uniform vec2 uOpen; // metres at each end where sibling slides overlap: only the floor is drawn there
   uniform vec4 uFive; // high-five windows: two [s0, s1] ranges where the tube is all glass
   varying vec2 vUv; varying vec3 vN; varying vec3 vW;
 
@@ -83,7 +84,9 @@ const HEAD = GLSL_LIB + /* glsl */`
     float arrows = smoothstep(0.5, 0.42, abs(chev - .5) * 2.) ;
     float div = smoothstep(0.06, 0.02, min(lf, 1.-lf)) * step(abs(th), 1.1);
     vec3 col = c * mix(0.6, 0.95 + 0.7*arrows + 0.3*uBeat, sel) + vec3(1.)*div*(0.5 + 0.5*sel);
-    return vec4(col, fin * fl * mix(0.8, 0.92, sel));
+    // unpicked lanes are a tint over the wall material, the picked lane is solid paint with running arrows
+    float edgeL = smoothstep(0.16, 0.04, min(lf, 1.-lf));
+    return vec4(col, fin * fl * mix(0.3 + 0.4*edgeL, 0.62 + 0.3*max(arrows, edgeL), sel));
   }
 `;
 
@@ -179,7 +182,7 @@ function uniforms(o) {
     uColor: { value: new THREE.Color(o.color) }, uAlt: { value: new THREE.Color(o.alt) }, uC3: { value: new THREE.Color(o.c3) },
     uKind: { value: o.kind }, uLevel: { value: o.level }, uSeed: { value: o.seed }, uLen: { value: o.len },
     uTime: { value: 0 }, uHi: { value: 0 }, uDim: { value: 0 }, uCutA: o.cutA, uCutB: o.cutB,
-    uLaneN: o.laneN, uLaneFrom: o.laneFrom, uLaneSel: o.laneSel, uLaneCol: o.laneCol, uFive: o.five,
+    uLaneN: o.laneN, uLaneFrom: o.laneFrom, uLaneSel: o.laneSel, uLaneCol: o.laneCol, uFive: o.five, uOpen: o.open,
     uEnv: ENV, ...RIDER, ...MU,
   };
 }
@@ -190,6 +193,7 @@ export function tubeMaterials(o) {
   o.cutA = { value: 0 }; o.cutB = { value: 0 };
   o.laneN = { value: 0 }; o.laneFrom = { value: 1e9 }; o.laneSel = { value: 0 };
   o.laneCol = { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] };
+  o.open = { value: new THREE.Vector2(0, 0) };
   o.five = { value: new THREE.Vector4(-1e9, -1e9, -1e9, -1e9) };
 
   const wall = new THREE.ShaderMaterial({
@@ -199,9 +203,14 @@ export function tubeMaterials(o) {
         float u = vUv.x, s = vUv.y;
         if (s < uCutA || s > uLen - uCutB) discard;
         float th = (u - 0.5) * TAU;
+        // inside a junction the canopies of sibling slides would cross: keep just the floor troughs
+        float jd = min(s - uOpen.x, uLen - uOpen.y - s);
+        float lip = 1.25 + 1.9*smoothstep(-6., 0., jd);
+        if (jd < 0. && abs(th) > lip) discard;
         float ribD = abs(fract(s/6.) - .5) * 6.;          // meters from the nearest rib
-        float rib = smoothstep(0.15, 0.11, ribD);          // the light strip itself
-        float housing = smoothstep(0.34, 0.3, ribD);       // dark moulded ring that carries it
+        float inJ = step(0., jd);
+        float rib = smoothstep(0.15, 0.11, ribD) * inJ;          // the light strip itself
+        float housing = smoothstep(0.34, 0.3, ribD) * inJ;       // dark moulded ring that carries it
         float W = windowField(th, s);
         float st = strut(u, s);
         float frame = max(housing, st);
@@ -277,6 +286,7 @@ export function tubeMaterials(o) {
         col = mix(col, col*0.22, uDim);
         col += uHi * (0.12 + 0.2*uBeat) * vec3(1.,.95,.7);
         col += neon * smoothstep(1.2, 0., min(s - uCutA, uLen - uCutB - s)) * 1.5;   // lit mouth
+        if (jd < 0.) col += neon * smoothstep(0.22, 0.02, lip - abs(th)) * (0.9 + 0.8*uBeat);   // glowing lip of the open trough
         gl_FragColor = vec4(col, 1.);
       }`,
   });
@@ -289,6 +299,7 @@ export function tubeMaterials(o) {
         if (s < uCutA || s > uLen - uCutB) discard;
         float th = (u - 0.5) * TAU;
         float ribD = abs(fract(s/6.) - .5) * 6.;
+        if (min(s - uOpen.x, uLen - uOpen.y - s) < 0.) discard;
         if (ribD < 0.3) discard;
         float W = windowField(th, s);
         if (W <= 0.5 || strut(u, s) > 0.5) discard;
