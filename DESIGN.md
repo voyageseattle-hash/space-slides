@@ -222,3 +222,13 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 **Coach.** First-ride prompts, one skill at a time, saved in `save.coach`.
 
 **Shader rule.** Never `pow()` a value that can go below 0 (interpolated normals make `1 - abs(dot)` negative): it gives NaN, and bloom smears that into black boxes. Clamp with `max(x, 0.)`.
+
+## The Gauntlet (separate test, `src/gauntlet/`)
+
+An obstacle course on the same inflatable, part pinball table and part marble run. `node build-gauntlet.mjs` writes `dist-gauntlet/`; the main game does not load any of it. You drive, stop and hop instead of being carried by the current.
+
+- `course.js`: the nine parts, colliders, checkpoints, how obstacles move on the beat, and the rivals' line. Riders are spheres to the physics; contact velocity comes from how a collider's matrix moved, so drums, sliding pads and seesaws carry riders without special cases.
+- `look.js`: one mesh per collider. Orange and white stripes always mean "this knocks you off".
+- `main.js`: rider physics, rivals, camera. HUD, menus, recap, countdown, beat pump, powers, slow-mo and tricks are the main game's own modules, on the main game's page.
+- `dress.js`: rewords the page's title, help and control names for this mode.
+- Not in the test: Endless, Party and VR.
