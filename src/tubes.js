@@ -248,7 +248,7 @@ export function tubeMaterials(o) {
         float up01 = 0.5 - 0.5*cos(th);
         float ao = mix(0.55, 1., smoothstep(0.02, 0.3, up01)) * (0.8 + 0.2*smoothstep(1., 0.6, up01));   // darker down by the water and in the crown
         float dif = (0.16 + 0.3*max(dot(n, L)*0.5 + 0.5, 0.)) * ao;
-        float fres = pow(1. - max(dot(n, V), 0.), 3.);
+        float fres = pow(max(1. - max(dot(n, V), 0.), 0.), 3.);
         vec3 Rf = reflect(-V, n);
         vec3 env = textureCube(uEnv, Rf).rgb;
         vec3 col = base*dif + base*ledC*pool*max(dot(n, Lr), 0.)*ledB*0.75
@@ -305,7 +305,7 @@ export function tubeMaterials(o) {
         if (W <= 0.5 || strut(u, s) > 0.5) discard;
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         vec3 V = normalize(cameraPosition - vW);
-        float fres = pow(1. - abs(dot(n, V)), 2.2);
+        float fres = pow(max(1. - abs(dot(n, V)), 0.), 2.2);
         vec3 env = textureCube(uEnv, reflect(-V, n)).rgb;
         vec3 tint = mix(uAlt, vec3(1.), 0.2);
         // translucent acrylic bands between the ribs, like sunlight through a real slide
@@ -373,7 +373,7 @@ export function tubeMaterials(o) {
         vec3 n = normalize(N0 - (A*(hx - h0)/0.18*0.11 + T*(hy - h0)/0.5*0.3));
         vec3 V = normalize(cameraPosition - vW);
         float nv = max(dot(n, V), 0.);
-        float fres = 0.03 + 0.97*pow(1. - nv, 5.);
+        float fres = 0.03 + 0.97*pow(max(1. - nv, 0.), 5.);
         vec3 Rf = reflect(-V, n);
         vec3 env = textureCube(uEnv, Rf).rgb;
 
@@ -381,7 +381,7 @@ export function tubeMaterials(o) {
         float depth = smoothstep(0., 0.7, edge);
         vec3 deep = uTint * vec3(0.12, 0.42, 0.62), shallow = mix(uTint, vec3(0.7, 1., 0.95), 0.3) * 0.85;
         vec3 col = mix(shallow, deep, depth);
-        col += uTint * pow(1. - nv, 2.) * 0.25;               // light scattering through wave backs
+        col += uTint * pow(max(1. - nv, 0.), 2.) * 0.25;               // light scattering through wave backs
         // caustic net on the bed, visible where the water is thin
         float ca = n3(vec3(p.x*1.6, p.y*0.5, t*0.9)); ca = pow(abs(sin(ca*11.)), 9.);
         col += mix(vec3(1.), uAlt, 0.5) * ca * (1. - depth*0.75) * (0.3 + 0.4*uBeat);
@@ -442,7 +442,7 @@ export function neonTubeMaterial(color, seed) {
       varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){
         vec3 V = normalize(cameraPosition - vW);
-        float f = pow(1. - abs(dot(normalize(vN), V)), 1.6);
+        float f = pow(max(1. - abs(dot(normalize(vN), V)), 0.), 1.6);
         float run = pow(0.5 + 0.5*cos((vUv.x*3. - uBeatT/8. + uSeed) * TAU), 10.);
         float rings = smoothstep(0.1, 0.0, abs(fract(vUv.x*90.) - .5) - 0.38);
         vec3 col = uColor*(0.22 + 0.5*f) + uColor*rings*0.35 + mix(uColor, vec3(1.), 0.5) * run * (1.2 + 1.5*uEnergy);

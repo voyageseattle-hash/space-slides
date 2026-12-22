@@ -16,6 +16,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ORD = ['', '1st', '2nd', '3rd', '4th'];
 
+// everyday wins and bumps; everything else earns the middle of the screen
+const MINOR = /^(HOOP|THREADED|SMASH!|BUMP!|SLAM!|OOF!|PERFECT!|HYPE READY|HYPE!|BLOCKED!|SHIELD!|MAGNET!|WAVE!|ROCKET!|MISSED IT!|★.*)$/;
+
 export class HUD {
   constructor(rig) {
     this.el = $('hud');
@@ -41,7 +44,8 @@ export class HUD {
   }
   clearCallouts() {
     for (const id of ['pop', 'results', 'level-card', 'trick', 'course', 'count', 'feed']) { const el = $(id); if (el) { el.classList.remove('on'); el.textContent = ''; } }
-    this.popT = 0; this.popText = '';
+    $('ticks').textContent = '';
+    this.popT = 0; this.popText = ''; this.busyT = 0; this.next = null;
   }
   setVR(on) { this.vr = on; this.panel.visible = on; this.el.classList.toggle('vr', on); }
   toggleMap() { this.mapOn = !this.mapOn; this.map.hidden = !this.mapOn; }
@@ -60,13 +64,34 @@ export class HUD {
     this.set('slide', edge.data.name);
   }
   pop(text, color = '#fff') {
-    const p = $('pop');
-    p.textContent = text; p.style.color = color;
-    p.classList.remove('on'); void p.offsetWidth; p.classList.add('on');
-    this.popText = text; this.popT = 1.4;
+    if (!text) return;
+    if (MINOR.test(text)) { this.tick(text, color); return; }
+    this.centre(() => {
+      const p = $('pop');
+      p.textContent = text; p.style.color = color;
+      p.classList.remove('on'); void p.offsetWidth; p.classList.add('on');
+      this.popText = text; this.popT = 1.4;
+    }, /^[◀▶]?\s*(✋|🙃)/u.test(text) || text === 'KNOCKED OFF!');
+  }
+  // one big callout at a time: the next waits its turn, and only the newest
+  // waits, so nothing shows long after it happened. Prompts cut straight in.
+  centre(fn, now) {
+    if (!now && this.busyT > 0) { this.next = { fn, t: 1.3 }; return; }
+    this.next = null; this.busyT = 0.85;
+    for (const id of ['pop', 'trick']) $(id).classList.remove('on');
+    fn();
+  }
+  // small wins stack by the score, away from the rider
+  tick(text, color) {
+    const box = $('ticks'), el = document.createElement('div');
+    el.textContent = text; el.style.color = color;
+    box.appendChild(el); while (box.children.length > 3) box.firstChild.remove();
+    el.addEventListener('animationend', () => el.remove());
+    if (!(this.popT > 0.4)) { this.popText = text; this.popT = 0.8; }
   }
   // a player trick: big card with what you did and what it earned
-  trick(t, shown) {
+  trick(t, shown) { this.centre(() => this.trickCard(t, shown)); }
+  trickCard(t, shown) {
     const el = $('trick');
     el.style.setProperty('--tc', t.color || '#ffd05e');
     el.classList.toggle('big', !!t.big);
@@ -94,7 +119,7 @@ export class HUD {
   count(t) {
     const el = $('count'); el.textContent = t; el.classList.toggle('go', t === 'GO!');
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
-    this.popText = t; this.popT = 0.8;
+    this.popText = t; this.popT = 0.8; this.busyT = Math.max(this.busyT || 0, 0.6);
   }
   live(text) { this.set('trickline', text); }
   objective(html, key, low) {
@@ -194,7 +219,9 @@ export class HUD {
       this.acc += dt;
       if (this.acc > 0.1) { this.acc = 0; this.drawPanel(S, kmh); }
     }
-    this.popT -= dt;
+    this.popT -= dt; this.busyT = (this.busyT || 0) - dt;
+    if (this.next && (this.next.t -= dt) <= 0) this.next = null;
+    if (this.next && this.busyT <= 0) this.centre(this.next.fn);
   }
 
   drawPanel(S, kmh) {
@@ -207,6 +234,9 @@ export class HUD {
     c.textAlign = 'right'; c.fillStyle = '#ffd05e'; c.fillText(kmh, W - 40, 130);
     c.font = 'bold 40px system-ui'; c.fillStyle = '#fff';
     c.fillText(`${S.score.toLocaleString()}${S.combo >= 2 ? `  ×${Math.floor(S.combo)}` : ''}`, W - 40, 190);
+    c.textAlign = 'center'; c.font = '900 italic 44px system-ui';
+    if (S.pumpN > 1) { c.fillStyle = '#9fffb0'; c.fillText(`♪ ×${S.pumpN}`, W / 2 + 40, 80); }
+    if (S.power) { c.fillStyle = POWERS[S.power].color; c.fillText(POWERS[S.power].name, W / 2 + 40, 140); }
     c.textAlign = 'left';
     c.fillStyle = 'rgba(255,255,255,0.15)'; c.fillRect(40, 160, 400, 24);
     c.fillStyle = '#ff9bd4'; c.fillRect(40, 160, 400 * (S.hypeOn > 0 ? S.hypeOn / 5 : S.hype), 24);

@@ -215,7 +215,7 @@ export function buildLevel(L) {
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         uniforms: { uC: { value: new THREE.Color(pal.alt) }, uTime: { value: 0 }, ...MU },
         vertexShader: 'varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-        fragmentShader: 'uniform vec3 uC; uniform float uTime, uBeat; varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(1.-abs(dot(normalize(vN),V)),2.5); float sw=0.5+0.5*sin(atan(vP.z,vP.x)*6.+vP.y*0.6-uTime*3.); gl_FragColor=vec4(uC*(f*(0.5+0.6*uBeat)+pow(sw,8.)*0.12),1.); }',
+        fragmentShader: 'uniform vec3 uC; uniform float uTime, uBeat; varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(max(1. - abs(dot(normalize(vN),V)), 0.),2.5); float sw=0.5+0.5*sin(atan(vP.z,vP.x)*6.+vP.y*0.6-uTime*3.); gl_FragColor=vec4(uC*(f*(0.5+0.6*uBeat)+pow(sw,8.)*0.12),1.); }',
       });
       level.mats.push(bm);
       hub.add(new THREE.Mesh(new THREE.SphereGeometry(HUB + 1.5, 32, 16), bm));

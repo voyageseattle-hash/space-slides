@@ -84,7 +84,7 @@ export class HoloMap {
       vertexShader: 'varying vec3 vN; varying vec3 vP; varying vec3 vV; void main(){ vP=position; vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }',
       fragmentShader: `uniform float uTime, uOpen; varying vec3 vN; varying vec3 vP; varying vec3 vV;
         void main(){
-          float f = pow(1. - abs(dot(normalize(vN), vV)), 2.5);
+          float f = pow(max(1. - abs(dot(normalize(vN), vV)), 0.), 2.5);
           float lat = asin(clamp(vP.y, -1., 1.)), lon = atan(vP.z, vP.x);
           float g = max(smoothstep(0.96, 1., cos(lat * 18.)), smoothstep(0.97, 1., cos(lon * 12.))) * 0.35;
           float sweep = smoothstep(0.06, 0., abs(fract(vP.y * 0.5 + 0.5 - uTime * 0.25) - 0.5) - 0.44) * 0.4;

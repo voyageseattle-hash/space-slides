@@ -206,3 +206,19 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 **Camera.** Gentle roll is now the default (blend fades out going over the top); a choice in pause is kept (`rollChosen`).
 
 **Fixes.** HUD replayed finished CSS animations when shown again, which flashed the previous run's KNOCKED OFF/SPLASH and results; `hud.show()` now clears callouts. Slow-mo `wantSlow` is a boolean (fixed constant `slowOut` re-trigger).
+
+## v4.0 — arcade layer (src/arcade.js)
+
+**Beat pump.** Tap tuck within 0.22 beat of the beat: speed, and a chain up to ×8. The ring on your tube fills toward the beat. Holding tuck is no longer the best move.
+
+**Grid start.** 3-2-1 with a camera sweep round the pack, GO lands on a beat, tuck on GO = ROCKET START. The grid sits at s ≈ 17 so the camera clears the glare at the tube mouth.
+
+**Races.** Two laps (`LAPS`). Rivals: NOVA (speed), BLITZ (trouble), MOCHI (steady). They pick routes by skill (`rivalRoute`), not at random. Difficulty Chill / Race / Pro = `DIFFS`. Fork arrows say FASTEST or +N M; with no lean, the fastest branch is preselected. Tuning target on Race: a hands-off rider finishes 3rd–4th, an average one around 2nd, a good one 1st, in 55–95 s.
+
+**Power orbs.** Hold one, fire with the cannon button: shield, magnet, wave, rocket. Rivals use them too.
+
+**Callouts.** One at a time in the centre (`HUD.centre`), newest waits. Everyday wins (`MINOR`) stack by the score. Course tags sit under the objective, level title lower left.
+
+**Coach.** First-ride prompts, one skill at a time, saved in `save.coach`.
+
+**Shader rule.** Never `pow()` a value that can go below 0 (interpolated normals make `1 - abs(dot)` negative): it gives NaN, and bloom smears that into black boxes. Clamp with `max(x, 0.)`.

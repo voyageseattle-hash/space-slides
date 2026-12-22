@@ -92,7 +92,7 @@ export class PlayerHUD {
     this.mapBg = bg;
   }
   update(S, dt, riders) {
-    const vel = S.v + S.boost + S.draft;
+    const vel = window.__SS?.S.count > 0 ? 0 : S.v + S.boost + S.draft;
     this.setText('.pv-speed', String(Math.round(Math.abs(vel) * 3.6)));
     this.setText('.pv-place', ORD[S.place] || '');
     this.setText('.pv-score', (S.score || 0).toLocaleString());

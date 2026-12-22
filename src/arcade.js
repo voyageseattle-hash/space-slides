@@ -14,8 +14,8 @@ const wrap = (a) => a - Math.PI * 2 * Math.floor((a + Math.PI) / (Math.PI * 2));
 
 // ------------------------------------------------------------------ tuning
 export const DIFFS = {
-  chill: { label: 'Chill', pace: 0.95, surge: 3, aim: 0.35, rubberUp: 1.04, rubberDown: 0.84 },
-  race: { label: 'Race', pace: 1.05, surge: 6, aim: 0.65, rubberUp: 1.09, rubberDown: 0.9 },
+  chill: { label: 'Chill', pace: 0.9, surge: 3, aim: 0.35, rubberUp: 1.04, rubberDown: 0.84 },
+  race: { label: 'Race', pace: 1.03, surge: 6, aim: 0.65, rubberUp: 1.09, rubberDown: 0.9 },
   pro: { label: 'Pro', pace: 1.14, surge: 8, aim: 0.95, rubberUp: 1.12, rubberDown: 0.97 },
 };
 const PUMP_WINDOW = 0.22;     // fraction of a beat either side
@@ -161,6 +161,15 @@ export function createArcade(C) {
     }
     return r.boost;
   }
+  // racers know the quick way out; how reliably depends on difficulty, and
+  // Blitz likes a detour. A wrong turn is only ever a small one.
+  function rivalRoute(L, opts, r) {
+    const cost = (i) => L.edges[i].path.len + (L.exitDist?.[L.edges[i].to] ?? 0);
+    const by = [...opts].sort((a, b) => cost(a) - cost(b));
+    if (Math.random() < 0.55 + 0.4 * diff().aim - (r.style === 'trouble' ? 0.12 : 0)) return by[0];
+    const near = by.filter((i) => cost(i) - cost(by[0]) < 700);
+    return near[Math.floor(Math.random() * near.length)];
+  }
   const rivalPace = (r, gap) => diff().pace * r.skill * (gap > 90 ? diff().rubberUp : gap < -140 ? diff().rubberDown : 1) * (r.lap >= laps() && r.style === 'speed' && racing() ? 1.02 : 1);
 
   // "Nova is 1.2 s ahead" and overtakes, one quiet line under your place
@@ -197,7 +206,7 @@ export function createArcade(C) {
     const shell = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 } },
       vertexShader: 'varying vec3 vN, vV; void main(){ vec4 m=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-m.xyz); gl_Position=projectionMatrix*m; }',
-      fragmentShader: 'uniform float uT; varying vec3 vN, vV; void main(){ float f=pow(1.-abs(dot(normalize(vN),vV)),1.6); vec3 c=.55+.45*cos(6.283*(vec3(0.,.33,.67)+f*.9+uT*.35)); gl_FragColor=vec4(c*(f*1.5+.18),1.); }',
+      fragmentShader: 'uniform float uT; varying vec3 vN, vV; void main(){ float f=pow(max(1. - abs(dot(normalize(vN),vV)), 0.),1.6); vec3 c=.55+.45*cos(6.283*(vec3(0.,.33,.67)+f*.9+uT*.35)); gl_FragColor=vec4(c*(f*1.5+.18),1.); }',
     });
     const core = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.4, 1.1) });
     const mk = (edge, s, th) => {
@@ -291,7 +300,7 @@ export function createArcade(C) {
   const bubMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 } },
     vertexShader: 'varying vec3 vN, vV; varying float vY; void main(){ vec4 m=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-m.xyz); vY=position.y; gl_Position=projectionMatrix*m; }',
-    fragmentShader: 'uniform float uT; varying vec3 vN, vV; varying float vY; void main(){ float f=pow(1.-abs(dot(normalize(vN),vV)),2.6); vec3 c=mix(vec3(.3,.9,1.),vec3(1.,.6,.9),.5+.5*sin(vY*3.+uT*3.)); gl_FragColor=vec4(c*f*1.3,1.); }',
+    fragmentShader: 'uniform float uT; varying vec3 vN, vV; varying float vY; void main(){ float f=pow(max(1. - abs(dot(normalize(vN),vV)), 0.),2.6); vec3 c=mix(vec3(.3,.9,1.),vec3(1.,.6,.9),.5+.5*sin(vY*3.+uT*3.)); gl_FragColor=vec4(c*f*1.3,1.); }',
   });
   function shieldMesh(o, mesh) {
     let b = mesh.userData.shield;
@@ -332,5 +341,5 @@ export function createArcade(C) {
     if (el._t !== show) { el._t = show; el.innerHTML = show; el.classList.toggle('on', !!show); }
   }
 
-  return { diff, laps, pump, pumpRing, startCount, tickCount, lateStart, resetRivals, rivalDrive, rivalPace, feedTick, orbStep, usePower, powerStep, blocks, shieldMesh, bubMat, coachTick };
+  return { diff, laps, pump, pumpRing, startCount, tickCount, lateStart, resetRivals, rivalDrive, rivalRoute, rivalPace, feedTick, orbStep, usePower, powerStep, blocks, shieldMesh, bubMat, coachTick };
 }

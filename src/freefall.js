@@ -21,7 +21,7 @@ export function makeCatchFunnel(pal) {
     vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: GLSL_LIB + /* glsl */`uniform vec3 uA, uB; uniform samplerCube uEnv; uniform float uTime, uBoost, uBeat, uBeatT; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){ vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
-        float f = pow(1. - abs(dot(n, V)), 2.);
+        float f = pow(max(1. - abs(dot(n, V)), 0.), 2.);
         float y = vUv.y;                                   // 0 at the mouth, 1 at the wide rim
         // rings of light falling into the mouth, one per beat
         float ring = pow(0.5 + 0.5*cos((y*3. + uBeatT) * TAU), 14.);
@@ -47,7 +47,7 @@ export function makeBurstCrown(pal) {
     vertexShader: 'varying vec3 vW; void main(){ vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: /* glsl */`uniform vec3 uA; uniform samplerCube uEnv; uniform float uBeat; varying vec3 vW;
       void main(){ vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); vec3 V = normalize(cameraPosition - vW); if (dot(n, V) < 0.) n = -n;
-        float f = pow(1. - dot(n, V), 2.);
+        float f = pow(max(1. - dot(n, V), 0.), 2.);
         gl_FragColor = vec4(textureCube(uEnv, reflect(-V, n)).rgb*(0.5 + f) + uA*(0.25 + f*0.9 + 0.4*uBeat), 0.5 + f*0.45); }`,
   });
   const im = new THREE.InstancedMesh(g, m, N), mat = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -90,7 +90,7 @@ export class FreefallFX {
           gl_Position = projectionMatrix*viewMatrix*vec4(w, 1.); }`,
       fragmentShader: /* glsl */`uniform vec3 uC; uniform samplerCube uEnv; varying vec3 vN; varying vec3 vW; varying float vFade; varying float vR;
         void main(){ vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW); if (dot(n, V) < 0.) n = -n;
-          float f = pow(1. - dot(n, V), 2.);
+          float f = pow(max(1. - dot(n, V), 0.), 2.);
           vec3 Rf = reflect(-V, n);
           float glint = pow(max(dot(Rf, normalize(vec3(.45,.8,.4))), 0.), 30.);
           vec3 col = textureCube(uEnv, Rf).rgb*(0.5 + f) + uC*(0.18 + 0.6*f) + vec3(1.)*glint*(2. + 3.*vR);

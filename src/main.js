@@ -255,7 +255,7 @@ function enterLevel(id) {
   S.edge = L.entry; S.s = 0; S.th = 0; S.om = 0; S.qInit = false; S.ff = null; S.freefall = null;
   S.options = null; S.levelTime = 0; shots.length = 0; S.ko = 0; fiveRec.clear();
   L.edges.forEach((e) => resetEdgeBubbles(L, e));
-  rivals.forEach((r, i) => { r.edge = L.entry; r.lane = [-0.75, 0.75, 0][i]; r.s = 6.5 + [2.5, 0, 6][i]; r.th = r.lane; r.om = 0; r.v = 31 + i; r.done = false; r.mesh.visible = true; r.ko = 0; });
+  rivals.forEach((r, i) => { r.edge = L.entry; r.lane = [-0.75, 0.75, 0][i]; r.s = 18.5 + [2.5, 0, 6][i]; r.th = r.lane; r.om = 0; r.v = 31 + i; r.done = false; r.mesh.visible = true; r.ko = 0; });
   S.lap = 1; S.pumpN = 0; S.power = null; S.shieldT = S.magnetT = S.rocketT = 0; S.boost = S.warp ? S.boost : 0; arcade.resetRivals();
   if (split > 1) {
     // fewer AI rivals the more humans there are (7 riders max)
@@ -281,7 +281,11 @@ function enterLevel(id) {
   }
   hud.buildMinimap(L);
   S.count = 0;
-  if (!S.auto && (!isZone(id) || id === 'E1')) { arcade.startCount(); S.s = Math.max(S.s, 5); S.place = 4; }
+  if (!S.auto && (!isZone(id) || id === 'E1')) {
+    arcade.startCount(); S.s = 17; S.place = 4;
+    // a fair party grid: everyone abreast
+    if (split > 1) { const n = players.length, hs = humans(); hs.forEach((h, i) => { h.s = 17; h.th = (i - (n - 1) / 2) * 0.72; }); }
+  }
 }
 
 function startEdge(edge) {
@@ -533,10 +537,11 @@ function step(dt, inp) {
     else {
       // fork intent comes from the stick, not from where you sit on the wall:
       // barrel rolls wrap the tube angle and used to flip the pick mid-hold.
-      // First look picks by position; then each push left/right steps one
+      // First look takes the quickest way out, or
+      // the side you are leaning to; then each push left/right steps one
       // branch (holding keeps it there), and the last 45 m are locked in.
       const n = S.options.length, locked = S.s > path.len - 45;
-      if (!S.forkInit) { S.forkInit = true; S.forkDir = null; idx = chooseIndex(n, wrap(S.th)); }
+      if (!S.forkInit) { S.forkInit = true; S.forkDir = null; const quick = S.options.findIndex((o) => o.tag === 'FASTEST'); idx = quick >= 0 && Math.abs(inp.steer) < 0.45 ? quick : chooseIndex(n, wrap(S.th)); }
       else idx = S.choice;
       const dir = inp.steer < -0.45 ? -1 : inp.steer > 0.45 ? 1 : 0;
       if (S.forkDir == null) S.forkDir = dir;
@@ -906,7 +911,7 @@ function stepRivals(dt) {
       if (node.to && !S.auto && r.lap < arcade.laps()) { r.lap++; r.s -= e.path.len; r.edge = L.entry; r.checked = null; continue; }
       if (node.to) { r.done = true; r.time = S.levelTime; r.mesh.visible = false; continue; }
       const opts = L.out[e.to];
-      r.edge = L.edges[opts[Math.floor(Math.random() * opts.length)]];
+      r.edge = L.edges[S.auto ? opts[Math.floor(Math.random() * opts.length)] : arcade.rivalRoute(L, opts, r)];
       r.s -= e.path.len;
     }
   }
@@ -1657,6 +1662,7 @@ const ovCam = new THREE.PerspectiveCamera(60, 1, 0.5, 14000), ovLabel = $('ovlab
 const _ovT = new THREE.Vector3();
 const hexCol = (c) => `#${new THREE.Color(c).getHexString()}`;
 function splitFrame(dt, rdt, draw) {
+  lapFade = 0; fade.material.opacity = 0; // single-screen white-outs must not linger on player 1
   const n = players.length;
   for (const p of players) p.pad?.poll();
   const startHit = players.some((p) => p.pad && p.pad.index !== pads.index && (p.pad.hit(9) || p.pad.hit(16)));
@@ -1715,7 +1721,6 @@ function splitFrame(dt, rdt, draw) {
   const pulse = 1 + BEAT.pulse * 0.35;
   for (const h of hs) for (const hp of h.edge?.hoops || []) hp.mesh.scale.setScalar(pulse);
   L.hoopMat.color.setHSL(0.5 + BEAT.pulse * 0.1, 1, 0.6 + BEAT.pulse * 0.3);
-  L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
   updateCuts(dt);
   updateFX(dt);
   updateFiveFX(dt);
@@ -1857,7 +1862,6 @@ function frame(dt, draw) {
   const pulse = 1 + BEAT.pulse * 0.35;
   for (const h of S.edge.hoops || []) h.mesh.scale.setScalar(pulse);
   L.hoopMat.color.setHSL(0.5 + BEAT.pulse * 0.1, 1, 0.6 + BEAT.pulse * 0.3);
-  L.bubbleMeshes[1].material.opacity = 0.06 + BEAT.pulse * 0.14;
   const cw = camWorld();
   for (const u of L.updaters) u(S.t, cw);
   updateCuts(dt);

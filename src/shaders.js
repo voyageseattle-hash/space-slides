@@ -60,7 +60,7 @@ export function shellMaterial(color, opts = {}) {
         }
         vec3 V = normalize(cameraPosition - vW);
         float dif = 0.78 + 0.32*max(dot(n, uLight), 0.);
-        float rim = pow(1. - abs(dot(n, V)), 3.);
+        float rim = pow(max(1. - abs(dot(n, V)), 0.), 3.);
         vec3 col = base*dif + rim*0.15*uAlt;
         if (!gl_FrontFacing) col *= 0.82; // outside of the slide
         col += uHi * (0.35 + 0.25*sin(uTime*8.)) * vec3(1.,.95,.7);
@@ -83,7 +83,7 @@ export function glassMaterial(color) {
       varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){
         vec3 V = normalize(cameraPosition - vW);
-        float f = pow(1. - abs(dot(normalize(vN), V)), 2.5);
+        float f = pow(max(1. - abs(dot(normalize(vN), V)), 0.), 2.5);
         float ring = smoothstep(0.06, 0.0, abs(fract(vUv.y/10.)-.5)-0.44);
         float edge = smoothstep(0.03,0.,abs(fract(vUv.x*4.)-.5)-0.47);
         vec3 col = mix(uColor, vec3(1.), 0.2 + f*0.4);
@@ -117,7 +117,7 @@ export function waterMaterial(tint) {
         vec3 col = mix(deep, light, smoothstep(0.25,0.85,n));
         col += caust*(0.28+uBeat*0.25) + streak*(0.3+uBeat*0.3) + edgeFoam*0.7 + uHype*vec3(0.06,0.02,0.10);
         vec3 V = normalize(cameraPosition - vW);
-        float fr = pow(1.-abs(dot(normalize(vN),V)), 3.);
+        float fr = pow(max(1. - abs(dot(normalize(vN),V)), 0.), 3.);
         col += fr*0.3;
         gl_FragColor = vec4(col, 0.72 + edgeFoam*0.2);
       }`,
@@ -200,7 +200,7 @@ export function rimMaterial(color, rimColor, opts = {}) {
       uniform vec3 uC,uR,uLight; uniform float uTime,uNoise,uAlpha,uEmit; varying vec3 vN; varying vec3 vW; varying vec3 vP;
       void main(){
         vec3 n=normalize(vN); vec3 V=normalize(cameraPosition-vW);
-        float f=pow(1.-max(dot(n,V),0.),2.);
+        float f=pow(max(1. - max(dot(n,V),0.), 0.),2.);
         float dif = mix(0.35+0.65*max(dot(n,uLight),0.), 1., uEmit);
         vec3 base = uC;
         if (uNoise>0.) { float k = fbm3(normalize(vP)*3.+uTime*0.05); base = mix(uC*0.6, uC*1.4, k); }
@@ -272,7 +272,7 @@ export function tubeBodyMaterial(color, alt, style, levelId) {
         vec3 Rf = reflect(-V, n);
         col += pow(max(dot(Rf, uLight), 0.), 24.) * 0.6;
         col += smoothstep(0.85, 1.0, sin(s*0.05 + u*6.) ) * 0.12;
-        col += pow(1. - abs(dot(n, V)), 4.) * uAlt * 0.25;
+        col += pow(max(1. - abs(dot(n, V)), 0.), 4.) * uAlt * 0.25;
         // neon rails along both edges of the body, pulsing on the beat
         float edge = smoothstep(0.05, 0.0, min(u, 1.-u));
         vec3 neon = mix(uAlt, vec3(1.), 0.3);
@@ -312,7 +312,7 @@ export function canopyMaterial(color, levelId) {
       varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){
         vec3 V = normalize(cameraPosition - vW);
-        float f = pow(1. - abs(dot(normalize(vN), V)), 3.);
+        float f = pow(max(1. - abs(dot(normalize(vN), V)), 0.), 3.);
         float s = vUv.y;
         float rib = smoothstep(0.035, 0.0, abs(fract(s/6.)-.5)-0.46);
         float idx = floor(s/6.);
