@@ -3,7 +3,8 @@
      burst out into space, and find the fruit: a scaled purple apple with a
      slide tube coiled round it like a snake. Lightning cracks it open and the
      studio name ignites. The gold thread under the name is the progress bar;
-     main.js reports progress via window.__boot. -->
+     main.js reports progress via window.__boot. __boot.first resolves once it
+     is moving, and only then does the game bundle start (see build.mjs). -->
 <style>
 #boot{position:fixed;inset:0;z-index:1000;overflow:hidden;background:#02040e;color:#f3e6c4;cursor:default;transition:opacity .9s ease;font-family:Cinzel,'Trajan Pro',Georgia,serif}
 #boot canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -67,8 +68,7 @@
   //   0.0  racing down the slide      2.0  out of the mouth, into space
   //   3.45 lightning cracks the apple 3.75 the name ignites
   var T = reduce ? 6.5 : 0, STRIKE = 3.45, LIT = 3.75, HOLD = 6.2;
-  var FS = `precision highp float;
-uniform vec2 uRes; uniform float uT, uOut;
+  var FS = `uniform vec2 uRes; uniform float uT, uW, uOut;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -79,6 +79,7 @@ float sdTor(vec3 p, float R, float r){ return length(vec2(length(p.xz) - R, p.y)
 float smin(float a, float b, float k){ float h = clamp(.5 + .5*(b - a)/k, 0., 1.); return mix(b, a, h) - k*h*(1. - h); }
 float seg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; return length(pa - ba*clamp(dot(pa, ba)/dot(ba, ba), 0., 1.)); }
 
+#ifndef LITE
 const vec3 HEAD = vec3(.55, 1.5, -.34);
 float apple(vec3 p){
   float r = length(p.xz); vec3 q = p; q.xz *= 1. - .2*p.y;            // broad shoulders, narrow base
@@ -110,8 +111,19 @@ vec2 map(vec3 p){
   vec2 r = vec2(a, 1.); if (s < r.x) r = vec2(s, 2.); if (e < r.x) r = vec2(e, id);
   return r;
 }
-vec3 normalAt(vec3 p){ vec2 e = vec2(.002, -.002);
-  return normalize(e.xyy*map(p + e.xyy).x + e.yyx*map(p + e.yyx).x + e.yxy*map(p + e.yxy).x + e.xxx*map(p + e.xxx).x); }
+// xyz = normal, w = distance .25 out along it (for ambient occlusion). One loop
+// with one map() call in it: written out, Windows' shader compiler copies the
+// whole model in at every call and takes seconds longer.
+vec4 normalAO(vec3 p){
+  vec3 n = vec3(0.), e = vec3(0.); float d = 0.;
+  for (int i = ZERO; i < 5; i++) {
+    if (i == 0) e = vec3(.002, -.002, -.002); else if (i == 1) e = vec3(-.002, -.002, .002);
+    else if (i == 2) e = vec3(-.002, .002, -.002); else if (i == 3) e = vec3(.002); else { n = normalize(n); e = n*.25; }
+    d = map(p + e).x; if (i < 4) n += e*d;
+  }
+  return vec4(n, d);
+}
+#endif
 
 float strike(){ float x = uT - 3.45; if (x < 0.) return 0.;
   float y = mod(x, 4.6);
@@ -132,6 +144,7 @@ vec3 sky(vec3 d){
   c += step(.92, h)*smoothstep(.1, 0., length(f - (vec2(h21(id + 3.), h21(id + 5.)) - .5)*.6))*(.45 + .55*sin(uT*3. + h*40.))*vec3(.8, .86, 1.);
   return c;
 }
+#ifndef LITE
 float crackD(vec2 p){
   p += .012*sin(p.yx*46. + 1.7);
   float d = seg(p, vec2(.02, .78), vec2(-.12, .3));
@@ -142,11 +155,12 @@ float crackD(vec2 p){
   d = min(d, seg(p, vec2(-.2, -.35), vec2(-.55, -.48))); d = min(d, seg(p, vec2(.06, -.48), vec2(.45, -.62)));
   return d;
 }
-vec3 shade(vec3 p, vec3 n, vec3 rd, float id, float S){
+vec3 shade(vec3 p, vec4 na, vec3 rd, float id, float S){
+  vec3 n = na.xyz;
   vec3 L1 = normalize(vec3(-.5, .75, -.6)), L2 = normalize(vec3(.85, .05, -.35));
   float d1 = max(dot(n, L1), 0.), d2 = max(dot(n, L2), 0.), fr = pow(1. - max(dot(n, -rd), 0.), 3.);
   vec3 R = reflect(rd, n), env = sky(R); float sp = pow(max(dot(R, L1), 0.), 48.);
-  float ao = clamp(.4 + .6*map(p + n*.25).x/.25, 0., 1.);
+  float ao = clamp(.4 + .6*na.w/.25, 0., 1.);
   vec3 lit = (vec3(.9, .82, 1.)*d1 + vec3(.2, .7, 1.)*d2*.55 + .1)*ao;
   // glow from the crack lights whatever faces the front of the fruit
   vec3 toC = vec3(0., 0., -1.15) - p; lit += vec3(.7, .3, 1.)*S*max(dot(n, normalize(toC)), 0.)/(1. + dot(toC, toC))*1.6;
@@ -176,20 +190,23 @@ vec3 shade(vec3 p, vec3 n, vec3 rd, float id, float S){
   if (id < 5.5) return vec3(.3, .22, .42)*lit + fr*vec3(.5, .4, .8)*.5 + sp*.3;
   return vec3(.85, .6, .2)*lit + sp*1.2 + env*.4;
 }
+#endif
 vec3 scene(vec3 ro, vec3 rd, float S){
   vec3 col = sky(rd);
   vec3 oc = ro - vec3(0., .25, 0.); float b = dot(oc, rd), c2 = dot(oc, oc) - 2.4*2.4, h = b*b - c2;
   float near = length(oc - rd*b);                    // how close this ray passes to the fruit
   col += vec3(.5, .2, 1.)*(.1 + .3*S)*exp(-max(near - 1., 0.)*1.5)*step(b, 0.);
+#ifndef LITE
   if (h > 0.) {
     float t = max(-b - sqrt(h), 0.), tEnd = -b + sqrt(h), glow = 0.; vec2 m;
     for (int i = 0; i < 64; i++) {
       m = map(ro + rd*t); glow += exp(-max(m.x, 0.)*14.)*.022;
       if (m.x < .0015 || t > tEnd) break; t += m.x;
     }
-    if (m.x < .01 && t <= tEnd) { vec3 p = ro + rd*t; col = shade(p, normalAt(p), rd, m.y, S); }
+    if (m.x < .01 && t <= tEnd) { vec3 p = ro + rd*t; col = shade(p, normalAO(p), rd, m.y, S); }
     col += vec3(.35, .5, 1.)*glow*(.6 + .5*S);
   }
+#endif
   // the bolt that does it
   float x = uT - 3.45;
   if (x > 0. && x < .35 && rd.z > 0.) {
@@ -201,10 +218,10 @@ vec3 scene(vec3 ro, vec3 rd, float S){
 }
 // inside the slide: lit ribs rushing past, water on the floor, the mouth ahead
 vec3 tube(vec3 p, float t){
-  float a = atan(p.y, p.x), z = p.z, rz = z/1.6, ri = floor(rz), rd_ = abs(fract(rz) - .5)*1.6;
+  float a = atan(p.y, p.x), z = p.z + 19.*uW, rz = z/1.6, ri = floor(rz), rd_ = abs(fract(rz) - .5)*1.6;
   float rib = smoothstep(.09, .05, rd_), pool = exp(-rd_*2.2);
   vec3 lc = mix(vec3(.25, .9, 1.), vec3(1., .38, .8), step(.5, fract(ri*.5)));
-  float run = pow(.5 + .5*cos((ri/10. - uT*1.3)*6.283), 4.);
+  float run = pow(.5 + .5*cos((ri/10. - (uT + uW)*1.3)*6.283), 4.);
   vec2 g = vec2(a/6.283*16., z/.8), f = fract(g);
   float seam = smoothstep(.05, 0., min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)));
   vec3 c = mix(vec3(.05, .03, .13), vec3(.11, .06, .26), h21(floor(g)))*(1. - .5*seam)*(.9 + 1.1*pool*lc) + lc*rib*(1.1 + 1.6*run);
@@ -215,63 +232,96 @@ vec3 tube(vec3 p, float t){
   return mix(c, vec3(.5, .22, 1.), (1. - exp(-t*.05))*.8);
 }
 void main(){
-  float asp = uRes.x/uRes.y, T = uT, k = smoothstep(2., 3.6, T), k2 = smoothstep(2.3, 3.7, T);
+  float asp = uRes.x/uRes.y, T = uT, Tw = uT + uW, k = smoothstep(2., 3.6, T), k2 = smoothstep(2.3, 3.7, T);
   vec2 uv = (gl_FragCoord.xy - .5*uRes)/uRes.y;
   uv += k2*(asp > 1. ? vec2(.25*asp, 0.) : vec2(0., -.17));     // make room for the name
   float D = 7.6*max(1., .8/asp), MZ = -14.;
   float zc = T < 2. ? -52. + 19.*T : -D - (-MZ - D)*exp(-(T - 2.)*19./(-MZ - D));
   float oa = .24*sin((T - 3.4)*.27);
-  vec3 ro = vec3(mix(.25*sin(T*2.1), sin(oa)*D, k), mix(-.15 + .2*sin(T*1.7), .3 + .1*sin(T*.4), k), zc);
-  vec3 ta = mix(ro + vec3(.08*sin(T*1.1), 0., 1.), vec3(0., .25, 0.), k);
+  vec3 ro = vec3(mix(.25*sin(Tw*2.1), sin(oa)*D, k), mix(-.15 + .2*sin(Tw*1.7), .3 + .1*sin(T*.4), k), zc);
+  vec3 ta = mix(ro + vec3(.08*sin(Tw*1.1), 0., 1.), vec3(0., .25, 0.), k);
   vec3 fw = normalize(ta - ro), rt = normalize(cross(vec3(0., 1., 0.), fw)), up = cross(fw, rt);
-  uv *= rot(.3*sin(T*1.3)*(1. - k));
+  uv *= rot(.3*sin(Tw*1.3)*(1. - k));
   vec3 rd = normalize(fw*1.6 + rt*uv.x + up*uv.y);
-  float S = strike(); vec3 col;
+  float S = strike(), inTube = 0.; vec3 col = vec3(0.), add = vec3(0.);
   if (ro.z < MZ) {
     float A = dot(rd.xy, rd.xy), B = dot(ro.xy, rd.xy), C = dot(ro.xy, ro.xy) - 1.6*1.6;
     float t = (-B + sqrt(max(B*B - A*C, 0.)))/max(A, 1e-5); vec3 p = ro + rd*t;
-    if (p.z < MZ) col = tube(p, t);
+    if (p.z < MZ) { inTube = 1.; col = tube(p, t); }
     else { float tm = (MZ - ro.z)/rd.z, rr = length(ro.xy + rd.xy*tm);
-      col = scene(ro, rd, S) + vec3(.6, .5, 1.)*exp(-(1.6 - rr)*5.)*1.5 + vec3(.3, .12, .6)*.35; }
-  } else col = scene(ro, rd, S);
+      add = vec3(.6, .5, 1.)*exp(-(1.6 - rr)*5.)*1.5 + vec3(.3, .12, .6)*.35; }
+  }
+  if (inTube < .5) col = scene(ro, rd, S) + add;               // one call only: see normalAO
   col += vec3(.7, .55, 1.)*(exp(-abs(T - 2.03)*5.)*.28 + exp(-max(T - 3.45, 0.)*4.)*step(3.45, T)*.3) + uOut*vec3(.8, .6, 1.);
   col = 1. - exp(-col*1.35);
   vec2 v = gl_FragCoord.xy/uRes - .5; col *= 1. - dot(v, v)*.9;
   col += (h21(gl_FragCoord.xy + T) - .5)*.018;
-  gl_FragColor = vec4(col*smoothstep(0., .5, T + .2), 1.);
+  gl_FragColor = vec4(col*smoothstep(0., .5, Tw + .2), 1.);
 }`;
-  var gl = null, uRes, uT, uOut, scale = 1;
+  // Two builds of the shader. LITE is the slide tunnel with plain space beyond its
+  // mouth: it compiles at once, so something moves straight away. The full one
+  // (the apple) takes Windows a second or more, so it compiles in the background
+  // and the ride down the slide simply runs longer until it is ready.
+  var gl = null, gl2 = false, par = null, lite = null, full = null, cur = null, scale = 1, wait = 0, HOLDT = .7;
+  function build(defs) {
+    var head = (gl2 ? '#version 300 es\n' : '') + defs + 'precision highp float;\n';
+    var add = function (type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; };
+    var p = gl.createProgram();
+    var v = add(gl.VERTEX_SHADER, head + (gl2 ? 'in' : 'attribute') + ' vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }');
+    var f = add(gl.FRAGMENT_SHADER, head + (gl2 ? '#define ZERO min(0, int(uT))\n#define gl_FragColor fragColor\nout vec4 fragColor;\n' : '#define ZERO 0\n') + FS);
+    gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
+    return { p: p, v: v, f: f, u: null };
+  }
+  // true once the browser says the program is done; asking anything else about it before then blocks the page
+  function built(b) { return !par || gl.getProgramParameter(b.p, par.COMPLETION_STATUS_KHR); }
+  function use(b) {
+    if (!gl.getProgramParameter(b.p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(b.p) || gl.getShaderInfoLog(b.f) || 'link failed');
+    b.u = { r: gl.getUniformLocation(b.p, 'uRes'), t: gl.getUniformLocation(b.p, 'uT'), w: gl.getUniformLocation(b.p, 'uW'), o: gl.getUniformLocation(b.p, 'uOut') };
+    gl.useProgram(b.p); cur = b;
+  }
+  function flat(e) { gl = null; el.classList.add('nogl', 'lit'); T = Math.max(T, LIT); started(); if (window.console) console.warn('boot intro: no WebGL', e); }
+  var started, first = new Promise(function (r) { started = r; });   // main.js starts once the intro is moving
+  setTimeout(started, 1500);
   try {
-    gl = cv.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-    var mk = function (type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    var pr = gl.createProgram();
-    gl.attachShader(pr, mk(gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }'));
-    gl.attachShader(pr, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
-    gl.useProgram(pr);
+    var o = { antialias: false, alpha: false, powerPreference: 'high-performance' };
+    gl = cv.getContext('webgl2', o); gl2 = !!gl; if (!gl) gl = cv.getContext('webgl', o);
+    par = gl.getExtension('KHR_parallel_shader_compile');
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.bindAttribLocation(pr, 0, 'p'); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    uRes = gl.getUniformLocation(pr, 'uRes'); uT = gl.getUniformLocation(pr, 'uT'); uOut = gl.getUniformLocation(pr, 'uOut');
-  } catch (e) { gl = null; el.classList.add('nogl', 'lit'); T = Math.max(T, LIT); if (window.console) console.warn('boot intro: no WebGL', e); }
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    lite = build('#define LITE\n'); if (par) full = build('');
+  } catch (e) { flat(e); }
+  // move on to whichever shader is ready
+  function advance() {
+    if (!gl || cur && cur === full) return;
+    try {
+      if (!full && drawn > 2) full = build('');      // no background compiling here: show the slide first, then take the pause
+      if (full && built(full) && (par || cur)) use(full);
+      else if (!cur && built(lite)) use(lite);
+    } catch (e) { flat(e); }
+  }
   function size() {
     if (!gl) return;
     var w = innerWidth, h = innerHeight, s = Math.min(1, Math.sqrt(720000*scale/(w*h)));   // ray-marched: cap the pixel count
     cv.width = Math.max(2, Math.round(w*s)); cv.height = Math.max(2, Math.round(h*s)); gl.viewport(0, 0, cv.width, cv.height);
   }
   size(); addEventListener('resize', size);
-  var t0 = performance.now(), last = t0, target = 0, shown = 0, isReady = false, readyAt = 0, gone = false, outAt = 0, slow = 0, frames = 0;
+  var t0 = performance.now(), last = t0, target = 0, shown = 0, isReady = false, readyAt = 0, gone = false, outAt = 0, slow = 0, frames = 0, drawn = 0;
   function draw(now) {
-    if (!gl) return;
-    gl.uniform2f(uRes, cv.width, cv.height); gl.uniform1f(uT, T);
-    gl.uniform1f(uOut, outAt ? Math.min(1, (now - outAt)/500) : 0);
+    if (!gl || !cur) return;
+    gl.uniform2f(cur.u.r, cv.width, cv.height); gl.uniform1f(cur.u.t, T); gl.uniform1f(cur.u.w, wait);
+    gl.uniform1f(cur.u.o, outAt ? Math.min(1, (now - outAt)/500) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (++drawn === 2) started();
   }
   function tick(now) {
     if (!el.isConnected) return;
     var raw = (now - last)/1000, dt = Math.min(.05, raw); last = now;
-    if (!reduce) T += dt;
+    advance();
+    if (!reduce && (cur || !gl)) {
+      if (cur === lite && gl && T + dt > HOLDT) { wait += T + dt - HOLDT; T = HOLDT; }   // stay in the slide until the apple is ready
+      else T += dt;
+    }
     // weak GPU: drop resolution rather than frame rate
     if (frames++ > 4 && raw < .25) { slow += (raw - slow)*.1; if (slow > .034 && scale > .3) { scale *= .7; slow = .02; size(); } }
     if (T >= LIT) el.classList.add('lit');
@@ -291,11 +341,12 @@ void main(){
   el.addEventListener('pointerdown', skip);
   addEventListener('keydown', function (e) { if (!gone && el.isConnected) skip(e); }, true);
   window.__boot = {
+    first: first,
     set: function (p) { target = Math.max(target, p); },
     ready: function () { if (isReady) return; isReady = true; target = 1; readyAt = performance.now(); el.classList.add('ready'); },
     get done() { return gone; },
     // for capture and tests: jump to a point on the timeline and draw it
-    seek: function (t) { T = t; reduce = true; el.classList.toggle('lit', T >= LIT); draw(performance.now()); },
+    seek: function (t) { if (gl && cur !== full) { full = full || build(''); use(full); } T = t; wait = 0; reduce = true; el.classList.toggle('lit', T >= LIT); draw(performance.now()); },
   };
   setTimeout(function () { window.__boot.ready(); }, 20000);   // never strand the player behind the logo
   requestAnimationFrame(tick);

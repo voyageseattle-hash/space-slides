@@ -185,7 +185,7 @@ From the atlas: "In Crystal Orbit, take Twin Arc and Mirror Bend. Meet at D for 
 - The burst at the contact point is smaller and no longer floods the bloom.
 
 ## Studio loading logo (Forbidden Fruit Productions)
-`src/boot.html` is spliced in right after `<body>` by `build.mjs`, so the logo paints before the 3 MB bundle arrives. All SVG + CSS, no images: segmented ring, scaled purple apple with a flickering lightning crack and gold stitches, a snake that draws itself around the apple and flicks its tongue, gold Cinzel wordmark with a shine sweep, "PRODUCTIONS" with flourishes, and the tagline. The ring is the progress bar: `window.__boot.set(p)` from main.js (level built 0.7, rider model 0.92) and `__boot.ready()` after the first frame. Plays at least 3.4 s, tap or key skips once ready, 20 s failsafe. Portrait stacks the emblem above the wordmark.
+`src/boot.html` is spliced in right after `<body>` by `build.mjs`, so the logo paints before the 3 MB bundle arrives (see "Start-up and frame rate" for how it loads now). All SVG + CSS, no images: segmented ring, scaled purple apple with a flickering lightning crack and gold stitches, a snake that draws itself around the apple and flicks its tongue, gold Cinzel wordmark with a shine sweep, "PRODUCTIONS" with flourishes, and the tagline. The ring is the progress bar: `window.__boot.set(p)` from main.js (level built 0.7, rider model 0.92) and `__boot.ready()` after the first frame. Plays at least 3.4 s, tap or key skips once ready, 20 s failsafe. Portrait stacks the emblem above the wordmark.
 
 ## v3.11 — playtest pass: tricks, mode purpose, recaps
 
@@ -244,3 +244,14 @@ An obstacle course on the same inflatable, part pinball table and part marble ru
 - The warning card (#warn) shows after the intro on every launch.
 - VR does not go through the limiter: only the shader part applies there.
 - New effects: never pulse a large area faster than the beat, and never add a strobe.
+
+## Start-up and frame rate (12-22)
+Measured on the user's PC (Intel UHD 630, Chrome, empty cache), before → after: intro moving 2.9–5.1 s → 0.3–0.4 s; longest freeze while loading 3.4–4.4 s → about 0.2 s; ready to play 8.6–11.3 s → 3.3–3.6 s.
+
+**Why it was slow.** Windows browsers translate shaders through Direct3D, which copies a function in at every call. The intro called `map()` six times and `scene()` twice, so one shader took 2.5–4.9 s to compile, and asking for its status blocked the page. Rules for `src/boot.html`: one `map()` call site per use (`normalAO` loops, with a bound the compiler can't unroll), one `scene()` call, and never query a program before `COMPLETION_STATUS_KHR` says it's done.
+
+**Two intro shaders.** `LITE` (the slide tunnel, space beyond the mouth) compiles at once and plays first. The full one compiles in the background; until it's ready the timeline holds at `HOLDT` and `uW` scrolls the tunnel, so the ride just runs longer. The rest of the film is unchanged (checked frame by frame against the old one).
+
+**Start-up order** (`begin()` in main.js). The bundle runs only after `__boot.first` (the intro has drawn). Then short slices with a frame between: sky shader, ride features, crossings, park 1, `compileAll()` (every material through `compileAsync`), rider model, `drawInSlices()`. The game doesn't draw while the intro covers it. New materials that are in the scene at start-up are picked up automatically; tests should `await __SS.ready` before touching `S.level`.
+
+**Adaptive quality** (`perfTick`) now also runs on the start menu, and gives things up in this order: edge smoothing 4x → 2x, resolution, edge smoothing off, bloom. MSAA costs up to 13 ms a frame on that PC, bloom under 3 ms.

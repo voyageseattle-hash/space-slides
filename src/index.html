@@ -7,7 +7,7 @@
 <title>Space Slides</title>
 <meta name="claude:search" content="A 3D water slide racing game set in a space theme park. Race three rivals in an inner tube through glowing enclosed tubes, lean to pick routes at forks, thread spinning gates, fly through hoops on the beat and pull barrel rolls. Party soundtrack with visuals synced to the music. Playable with keyboard, gamepad, touch or a VR headset.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Cormorant+Garamond:ital,wght@1,600&family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Cormorant+Garamond:ital,wght@1,600&family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:dark;--ink:#f6fbff;--quiet:#b9cbe0;--gold:#ffd05e;--bg:#0a1430;--disp:"Lilita One","Arial Black",system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -609,6 +609,7 @@ body.gauntlet.dev-touch #minimap{width:52px;height:80px;top:12px;right:78px}
     <button class="ghost quit" id="quit">Back to title</button>
   </div>
 </div>
-<script type="module">/*BUNDLE*/</script>
+<script type="module">const game = () => {/*BUNDLE*/};
+(window.__boot ? window.__boot.first : Promise.resolve()).then(game);</script>
 </body>
 </html>

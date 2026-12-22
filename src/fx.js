@@ -80,6 +80,8 @@ export class Post {
     this.lumA.setSize(24, 14); this.lumB.setSize(24, 14);
     this.setSize();
   }
+  // edge smoothing (MSAA) of the scene buffer; three rebuilds it on the next draw
+  setSamples(n) { this.rtScene.samples = n; this.rtScene.dispose(); }
   setSize() {
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.rtScene.setSize(s.x, s.y);
